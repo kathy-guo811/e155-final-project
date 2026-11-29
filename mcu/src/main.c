@@ -32,8 +32,8 @@ Bring-up tests for both MCU data paths, run together in one 10 ms loop.
 #include "MAX30102.h"
 #include "FPGA_FRAME.h"
 
-#define RUN_PPG           0      // 1 = run the MAX30102 test
-#define RUN_FPGA          1      // 1 = run the FPGA link test
+#define RUN_PPG           1      // 1 = run the MAX30102 test
+#define RUN_FPGA          0      // 1 = run the FPGA link test
 #define COUNTER_TEST      0      // 1 = FPGA is running top_1e_link.sv
 #define FRAME_PERIOD_MS   10
 #define STATS_EVERY       100    // frames between stats lines (100 = 1 s)
@@ -77,7 +77,7 @@ int main(void) {
     if (id < 0) {
         printf("No ACK from MAX30102 (continuing without PPG)\n");
     } else {
-        printf("PART_ID = 0x%02X (expect 0x15)\n", id);
+        printf("PART_ID = 0x%X (expect 0x15)\n", id);
         if (initMAX30102()) {
             printf("MAX30102 init failed (continuing without PPG)\n");
         } else {
