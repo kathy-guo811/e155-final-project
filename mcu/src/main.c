@@ -15,7 +15,7 @@ Bring-up tests for both MCU data paths, run together in one 10 ms loop.
                G,seq,raw,filtered,baseline,delta,status,scr_count,scr_amp
     and every 100 frames (1 s) a stats line starting with "#".
     COUNTER_TEST = 1 checks every field against the pattern sent by
-    fpga/src/top_1e_test.sv.
+    fpga/src/top_1e_link.sv.
     1E passes when hdr_err, csum_err, seq_gaps and pattern_err stay 0 for 5 min.
 
   The "P," / "G," prefixes let a Python script split the two streams.
