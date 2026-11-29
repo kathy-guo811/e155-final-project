@@ -25,7 +25,7 @@ module final_project #(
 
     // STM32 (FPGA is SPI slave, mode 0)
     input  logic mcu_sclk,     // STM32 PA5
-    input  logic mcu_cs_n,     // STM32 PA8
+    input  logic mcu_cs_n,     // STM32 PA11
     output logic mcu_miso,     // STM32 PA6
     input  logic mcu_cal,      // STM32 GPIO: high during calibration
 
