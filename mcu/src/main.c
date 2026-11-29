@@ -1,7 +1,7 @@
 /*
 File: main.c
 Authors: Ishita Raje (MAX30102 test), Kathy Guo (FPGA link test, 1E)
-Date: 11/16/2026
+Date: 11/16/2026 (calibration pin added 11/28/2026)
 
 Bring-up tests for both MCU data paths, run together in one 10 ms loop.
 
@@ -18,6 +18,11 @@ Bring-up tests for both MCU data paths, run together in one 10 ms loop.
     fpga/src/top_1e_link.sv.
     1E passes when hdr_err, csum_err, seq_gaps and pattern_err stay 0 for 5 min.
 
+  Calibration: CAL_PIN drives the FPGA's mcu_cal input. It is high for the
+    first 30 s after reset (FPGA averages the resting GSR into the baseline,
+    SCR detection off), then low for the rest of the run. Sit still until
+    "# CAL END" prints.
+
   The "P," / "G," prefixes let a Python script split the two streams.
 */
 
@@ -29,10 +34,12 @@ Bring-up tests for both MCU data paths, run together in one 10 ms loop.
 
 #define RUN_PPG           0      // 1 = run the MAX30102 test
 #define RUN_FPGA          1      // 1 = run the FPGA link test
-#define COUNTER_TEST      0      // 1 = FPGA is running top_1e_test.sv
+#define COUNTER_TEST      0      // 1 = FPGA is running top_1e_link.sv
 #define FRAME_PERIOD_MS   10
 #define STATS_EVERY       100    // frames between stats lines (100 = 1 s)
-#define PATTERN_BASELINE  0b0001001000110100   // must match top_1e_test.sv
+#define PATTERN_BASELINE  0b0001001000110100   // must match top_1e_link.sv
+#define CAL_PIN           PA8    // -> FPGA mcu_cal (high = calibrating)
+#define CAL_FRAMES        3000   // 30 s / 10 ms per loop pass
 
 static void printBinaryFrame(const uint8_t buf[FRAME_LEN]) {
     for (int i = 0; i < FRAME_LEN; i++) {
@@ -86,6 +93,15 @@ int main(void) {
     printf("FPGA link: SPI1 mode 0, 1.25 MHz, frame every %d ms\n", FRAME_PERIOD_MS);
     printf("G,seq,raw,filtered,baseline,delta,status,scr_count,scr_amp\n");
 #endif
+
+    // ---------------- calibration pin ----------------
+    // Start calibrating right away: the FPGA builds the baseline while this is high.
+    pinMode(CAL_PIN, GPIO_OUTPUT);
+    digitalWrite(CAL_PIN, PIO_HIGH);
+    int      calibrating = 1;
+    uint32_t loops       = 0;     // loop passes since reset (one every 10 ms)
+    printf("# CAL START (sit still for 30 s)\n");
+
     initFrameTimer(FRAME_PERIOD_MS);
 
     uint8_t  buf[FRAME_LEN];
@@ -99,6 +115,16 @@ int main(void) {
 
     while (1) {
         waitFramePeriod();       // everything below runs once every 10 ms
+
+        // ---------------- calibration: end after 30 s ----------------
+        // Counted here, before any "continue", so every pass is counted.
+        // The calibrating flag makes this happen only once.
+        loops++;
+        if (calibrating && loops >= CAL_FRAMES) {
+            digitalWrite(CAL_PIN, PIO_LOW);
+            calibrating = 0;
+            printf("# CAL END\n");
+        }
 
         // ---------------- PPG: drain whatever the sensor has ----------------
         if (ppg_ok) {
