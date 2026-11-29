@@ -44,17 +44,31 @@ int initMAX30102(void) {
     return 0;
 }
 
-// Reads all samples waiting in the FIFO (up to maxSamples) into red[] and ir[].
+// Reads the samples waiting in the FIFO (up to maxSamples) into red[] and ir[].
 // Returns the number of samples read, or -1 if the sensor did not respond.
+//
+// Two details that keep old data out of the output:
+//   1. FIFO_WR_PTR, OVF_COUNTER and FIFO_RD_PTR are registers 0x04-0x06, so they
+//      are read together in ONE 3-byte transfer. All three come from the same
+//      moment, instead of three separate reads with samples arriving in between.
+//   2. The newest sample is left in the FIFO and read on the next call. If it is
+//      still being written when we read it, we would get the stale data that was
+//      in that slot 32 samples ago. Waiting one call (10 ms) avoids that.
 int readPPG(uint32_t *red, uint32_t *ir, int maxSamples) {
-    uint8_t wr, rd;
+    uint8_t ptrs[3];   // [0] FIFO_WR_PTR, [1] OVF_COUNTER, [2] FIFO_RD_PTR
     uint8_t data[6];
 
-    if (i2cReadRegs(MAX30102_ADDR, FIFO_WR_PTR, &wr, 1)) return -1;
-    if (i2cReadRegs(MAX30102_ADDR, FIFO_RD_PTR, &rd, 1)) return -1;
+    if (i2cReadRegs(MAX30102_ADDR, FIFO_WR_PTR, ptrs, 3)) return -1;
 
     // pointers are 5 bits (0-31) and wrap around, so mask the difference
-    int numSamples = (wr - rd) & 0x1F;
+    int numSamples = (ptrs[0] - ptrs[2]) & 0x1F;
+
+    // WR == RD means empty OR completely full. OVF_COUNTER > 0 means it is full.
+    if (numSamples == 0 && ptrs[1] != 0) numSamples = 32;
+
+    // leave the newest sample for next time (see note 2 above)
+    if (numSamples > 0) numSamples--;
+
     if (numSamples > maxSamples) numSamples = maxSamples;
 
     for (int i = 0; i < numSamples; i++) {
