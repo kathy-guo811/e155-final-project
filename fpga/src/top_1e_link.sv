@@ -1,4 +1,4 @@
-// top_1e_test.sv — 1E hardware test: FPGA → MCU link with a counter pattern.
+// top_1e_link.sv — 1E hardware test: FPGA → MCU link with a counter pattern.
 //
 // Flash this INSTEAD of final_project.sv and set COUNTER_TEST = 1 in main.c.
 //
@@ -21,7 +21,7 @@
 //
 // Pass: hdr_err, csum_err, seq_gaps, pattern_err and sample_skips all stay 0
 // for 5 minutes (main.c stats line, printed once a second).
-module top_1e_test #(
+module top_1e_link #(
     parameter int TICK_PERIOD = 375_000            // 12 MHz / 375,000 = 32 Hz
 ) (
     // STM32 (FPGA is SPI slave, mode 0)
