@@ -16,8 +16,13 @@ Pipeline, once per 100 Hz sample of the MAX30102 IR channel:
   6. Refractory period = max(300 ms, half the average beat interval), so the
      dicrotic notch (the second bump in each beat) is not counted as a beat.
   7. Beat interval (IBI) = time between peaks, kept if 300-2000 ms
-     (30-200 bpm). HR = 60000 / mean of the last 4 IBIs. RMSSD over the
-     last 8 IBIs is the pulse-rate-variability number.
+     (30-200 bpm) AND within 0.7-1.3x the median of the recent IBIs. A real
+     pulse often has a few very faint beats; missing one makes an IBI twice
+     as long, which would drag HR down and blow up RMSSD. Rejected IBIs are
+     reported as 0 and not stored. After 3 rejections in a row the history is
+     cleared, in case the heart rate really did change that much.
+     HR = 60000 / median of the last 5 IBIs. RMSSD over the last 8 IBIs is
+     the pulse-rate-variability number.
 
 Usage:
   python3 ppg_model.py synth OUT_DIR       make synthetic PPG with known beats,
@@ -47,13 +52,16 @@ SOS = np.array([
 FINGER_MIN = 50000       # IR counts; below this no finger is on the sensor
 WARMUP = 2 * FS          # samples to let the filter settle before detecting
 ENV_DECAY = 0.995        # envelope decay per sample (time constant 2 s)
-THR_FRAC = 0.5           # threshold = THR_FRAC * envelope
+THR_FRAC = 0.35          # threshold = THR_FRAC * envelope (real beats vary a lot in height)
 MIN_THR = 30.0           # filtered counts; ignore anything smaller (noise)
 REFRACT_MIN = 30         # samples (300 ms)
 IBI_MIN_MS = 300         # 200 bpm
 IBI_MAX_MS = 2000        # 30 bpm
-HR_AVG = 4               # IBIs averaged for HR
+HR_AVG = 5               # HR = median of this many IBIs
 IBI_HIST = 8             # IBIs kept for RMSSD
+IBI_LO, IBI_HI = 0.7, 1.3  # accept an IBI only within these x the recent median
+IBI_CHECK_MIN = 3        # need this many stored IBIs before checking
+MAX_REJECTS = 3          # this many rejections in a row -> clear the history
 
 
 class PPGProcessor:
@@ -74,6 +82,7 @@ class PPGProcessor:
         self.last_beat = None          # sample index of the last peak
         self.ibis = []                 # recent valid IBIs (ms), newest last
         self.hr = 0.0
+        self.rejects = 0               # IBIs rejected in a row
         self.finger = False
 
     def _filter(self, x):
@@ -85,9 +94,16 @@ class PPGProcessor:
             x = y
         return x
 
+    @staticmethod
+    def _median(v):
+        """Median the same way the C code does it (sort, middle or mean of the two)."""
+        v = sorted(v)
+        k = len(v)
+        return v[k // 2] if k % 2 else (v[k // 2 - 1] + v[k // 2]) / 2
+
     def refractory(self):
-        if len(self.ibis) >= HR_AVG:
-            half = int(np.mean(self.ibis[-HR_AVG:]) / 2) // DT_MS
+        if len(self.ibis) >= IBI_CHECK_MIN:
+            half = int(self._median(self.ibis[-HR_AVG:]) / 2) // DT_MS
             return max(REFRACT_MIN, half)
         return REFRACT_MIN
 
@@ -138,12 +154,19 @@ class PPGProcessor:
         ibi = 0
         if self.last_beat is not None:
             ibi = (self.pk_idx - self.last_beat) * DT_MS
-            if IBI_MIN_MS <= ibi <= IBI_MAX_MS:
+            ok = IBI_MIN_MS <= ibi <= IBI_MAX_MS
+            if ok and len(self.ibis) >= IBI_CHECK_MIN:
+                med = self._median(self.ibis[-HR_AVG:])
+                ok = IBI_LO * med <= ibi <= IBI_HI * med
+            if ok:
+                self.rejects = 0
                 self.ibis = (self.ibis + [ibi])[-IBI_HIST:]
-                k = self.ibis[-HR_AVG:]
-                self.hr = 60000.0 / (sum(k) / len(k))
+                self.hr = 60000.0 / self._median(self.ibis[-HR_AVG:])
             else:
-                ibi = 0          # gap (missed beat or finger lifted): not an IBI
+                ibi = 0          # missed/extra beat or a gap: not a real IBI
+                self.rejects += 1
+                if self.rejects >= MAX_REJECTS:
+                    self.ibis, self.rejects = [], 0   # HR really changed: start over
         self.last_beat = self.pk_idx
         return self.pk_idx, ibi, self.hr
 

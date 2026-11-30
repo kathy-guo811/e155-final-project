@@ -34,18 +34,32 @@ static float bandpass(PpgProc *p, float x) {
     return x;
 }
 
-// Mean of the newest k IBIs in the ring buffer (k <= ibi_count)
-static float meanRecentIbi(const PpgProc *p, int k) {
-    uint32_t sum = 0;
-    for (int i = 1; i <= k; i++) {
-        sum += p->ibis[(p->ibi_head + PPG_IBI_HIST - i) % PPG_IBI_HIST];
+// Median of the newest k IBIs in the ring buffer (1 <= k <= PPG_IBI_HIST).
+// Copies them out, sorts the copy (insertion sort, k is at most 8), and takes
+// the middle one, or the mean of the two middle ones when k is even.
+static float medianRecentIbi(const PpgProc *p, int k) {
+    uint16_t v[PPG_IBI_HIST];
+    for (int i = 0; i < k; i++) {
+        v[i] = p->ibis[(p->ibi_head + PPG_IBI_HIST - 1 - i) % PPG_IBI_HIST];
     }
-    return (float) sum / k;
+    for (int i = 1; i < k; i++) {
+        uint16_t x = v[i];
+        int j = i - 1;
+        while (j >= 0 && v[j] > x) { v[j + 1] = v[j]; j--; }
+        v[j + 1] = x;
+    }
+    if (k % 2) return v[k / 2];
+    return (v[k / 2 - 1] + v[k / 2]) / 2.0f;
+}
+
+// Newest PPG_HR_AVG IBIs, or all of them if fewer are stored
+static int recentCount(const PpgProc *p) {
+    return p->ibi_count < PPG_HR_AVG ? p->ibi_count : PPG_HR_AVG;
 }
 
 static uint32_t refractory(const PpgProc *p) {
-    if (p->ibi_count >= PPG_HR_AVG) {
-        uint32_t half = (uint32_t) (meanRecentIbi(p, PPG_HR_AVG) / 2) / PPG_DT_MS;
+    if (p->ibi_count >= PPG_IBI_CHECK_MIN) {
+        uint32_t half = (uint32_t) (medianRecentIbi(p, recentCount(p)) / 2) / PPG_DT_MS;
         return half > PPG_REFRACT_MIN ? half : PPG_REFRACT_MIN;
     }
     return PPG_REFRACT_MIN;
@@ -100,14 +114,26 @@ int ppgProcess(PpgProc *p, uint32_t raw, PpgBeat *beat) {
     uint32_t ibi = 0;
     if (p->have_last) {
         ibi = (p->pk_idx - p->last_beat) * PPG_DT_MS;
-        if (ibi >= PPG_IBI_MIN_MS && ibi <= PPG_IBI_MAX_MS) {
+        int ok = ibi >= PPG_IBI_MIN_MS && ibi <= PPG_IBI_MAX_MS;
+        if (ok && p->ibi_count >= PPG_IBI_CHECK_MIN) {
+            // does it fit the recent rhythm? (a missed beat doubles the IBI)
+            float med = medianRecentIbi(p, recentCount(p));
+            ok = ibi >= PPG_IBI_LO * med && ibi <= PPG_IBI_HI * med;
+        }
+        if (ok) {
+            p->rejects = 0;
             p->ibis[p->ibi_head] = (uint16_t) ibi;
             p->ibi_head = (p->ibi_head + 1) % PPG_IBI_HIST;
             if (p->ibi_count < PPG_IBI_HIST) p->ibi_count++;
-            int k = p->ibi_count < PPG_HR_AVG ? p->ibi_count : PPG_HR_AVG;
-            p->hr = 60000.0f / meanRecentIbi(p, k);
+            p->hr = 60000.0f / medianRecentIbi(p, recentCount(p));
         } else {
-            ibi = 0;   // gap (missed beat or finger lifted): not an IBI
+            ibi = 0;   // missed/extra beat or a gap: not a real IBI
+            if (++p->rejects >= PPG_MAX_REJECTS) {
+                // that many misfits in a row: HR really changed, start over
+                p->ibi_count = 0;
+                p->ibi_head  = 0;
+                p->rejects   = 0;
+            }
         }
     }
     p->have_last = 1;
