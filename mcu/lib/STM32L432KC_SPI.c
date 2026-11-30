@@ -14,12 +14,12 @@ void initSPI(int br, int cpol, int cpha) {
     GPIOA->AFR[0] |= (0b0101 << GPIO_AFRL_AFSEL5_Pos); //PA5 AF5 is SPI clock
     GPIOA->AFR[0] &= ~GPIO_AFRL_AFSEL6_Msk; //clear PA6
     GPIOA->AFR[0] |= (0b0101 << GPIO_AFRL_AFSEL6_Pos); //PA6 AF5 is SPI MISO
-    GPIOB->AFR[0] &= ~GPIO_AFRL_AFSEL5_Msk; //clear PB5
-    GPIOB->AFR[0] |= (0b0101 << GPIO_AFRL_AFSEL5_Pos); //PB5 AF5 is SPI MOSI
+    GPIOB->AFR[0] &= ~GPIO_AFRL_AFSEL7_Msk; //clear PA7
+    GPIOB->AFR[0] |= (0b0101 << GPIO_AFRL_AFSEL7_Pos); //PA7 AF5 is SPI MOSI
 
     pinMode(PA5, GPIO_ALT);
     pinMode(PA6, GPIO_ALT);
-    pinMode(PB5, GPIO_ALT);
+    pinMode(PA7, GPIO_ALT);
 
     SPI1->CR1 |= SPI_CR1_MSTR;  //master configuration
     SPI1->CR1 &= ~SPI_CR1_BR_Msk; // clear existing baud rate field
