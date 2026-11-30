@@ -33,21 +33,46 @@ void initI2C(void) {
     I2C1->CR1 |= I2C_CR1_PE; // I2C enable
 }
 
+// ISR value saved when the last transfer timed out (0 if none). main.c prints it.
+volatile uint32_t i2cLastErrorISR = 0;
+
+// Turns I2C1 off and on again, which clears a stuck transfer and its error flags.
+static void i2cRecover(void) {
+    i2cLastErrorISR = I2C1->ISR;
+    I2C1->CR1 &= ~I2C_CR1_PE;
+    while (I2C1->CR1 & I2C_CR1_PE);
+    I2C1->CR1 |= I2C_CR1_PE;
+}
+
 // Waits for a flag in I2C1->ISR. If the device sends a NACK instead, clears it and returns -1.
+// Gives up after I2C_TIMEOUT loops (a few ms) so a wiring problem can't freeze the program.
 static int waitForFlag(uint32_t flag) {
+    uint32_t count = 0;
     while(!(I2C1->ISR & flag)) {
         if (I2C1->ISR & I2C_ISR_NACKF) {
             I2C1->ICR = I2C_ICR_NACKCF; // clear NACK flag
-            while(!(I2C1->ISR & I2C_ISR_STOPF)); // hardware sends STOP after a NACK
+            while(!(I2C1->ISR & I2C_ISR_STOPF)) { // hardware sends STOP after a NACK
+                if (++count > I2C_TIMEOUT) { i2cRecover(); return -1; }
+            }
             I2C1->ICR = I2C_ICR_STOPCF; // clear STOP flag
             return -1;
         }
+        if (++count > I2C_TIMEOUT) { i2cRecover(); return -1; }
+    }
+    return 0;
+}
+
+// Waits until the bus is free, with the same timeout.
+static int waitBusFree(void) {
+    uint32_t count = 0;
+    while (I2C1->ISR & I2C_ISR_BUSY) {
+        if (++count > I2C_TIMEOUT) { i2cRecover(); return -1; }
     }
     return 0;
 }
 
 int i2cWriteReg(uint8_t addr, uint8_t reg, uint8_t val) {
-    while(I2C1->ISR & I2C_ISR_BUSY); // wait until the bus is free
+    if (waitBusFree()) return -1; // wait until the bus is free
 
     // START, write mode, 2 bytes (register + value), send STOP automatically at the end
     I2C1->CR2 = (addr << 1) | (2 << I2C_CR2_NBYTES_Pos) | I2C_CR2_AUTOEND | I2C_CR2_START;
@@ -63,7 +88,7 @@ int i2cWriteReg(uint8_t addr, uint8_t reg, uint8_t val) {
 }
 
 int i2cReadRegs(uint8_t addr, uint8_t reg, uint8_t *buf, uint8_t n) {
-    while(I2C1->ISR & I2C_ISR_BUSY); // wait until the bus is free
+    if (waitBusFree()) return -1; // wait until the bus is free
 
     // First: START, write mode, 1 byte (register address), no STOP
     I2C1->CR2 = (addr << 1) | (1 << I2C_CR2_NBYTES_Pos) | I2C_CR2_START;

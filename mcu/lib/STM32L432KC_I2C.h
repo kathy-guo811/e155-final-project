@@ -17,6 +17,14 @@
 // PRESC = 3, SCLDEL = 0x4, SDADEL = 0x2, SCLH = 0x0F, SCLL = 0x13
 #define I2C_TIMING_100KHZ 0x30420F13
 
+// Loop count before giving up on the sensor (~5 ms at 80 MHz). One byte at
+// 100 kHz takes 0.09 ms, so a working sensor never comes close.
+#define I2C_TIMEOUT 100000
+
+// I2C1->ISR at the moment of the last timeout (0 if none), for debugging:
+//   bit 15 BUSY, 12 TIMEOUT, 9 ARLO, 8 BERR, 4 NACKF
+extern volatile uint32_t i2cLastErrorISR;
+
 ///////////////////////////////////////////////////////////////////////////////
 // Function prototypes
 ///////////////////////////////////////////////////////////////////////////////
