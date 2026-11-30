@@ -35,8 +35,12 @@ Bring-up tests for both MCU data paths, run together in one 10 ms loop.
     SCR detection off), then low for the rest of the run. Sit still until
     "# CAL END" prints.
 
-  RUN_TFT: draws the static 3A test screen on the ILI9488 TFT (SPI3,
-    ILI9488.c/.h) once at startup, before the 10 ms loop starts.
+  RUN_TFT: uses the ILI9488 TFT (SPI3, ILI9488.c/.h).
+    TFT_STATIC_TEST = 1: draws the static 3A test screen once at startup.
+    TFT_STATIC_TEST = 0: sweeping PPG plot (PLOT.c/.h, task 3B). Each
+      filtered PPG sample (ppg.y, scaled by the beat envelope ppg.env) draws
+      one column. Needs PPG_PROCESS = 1. TIMING_PIN is high while a column
+      is drawn: measure it on the scope.
 
   The "P," / "G," prefixes let a Python script split the two streams.
 */
@@ -49,13 +53,17 @@ Bring-up tests for both MCU data paths, run together in one 10 ms loop.
 #include "PPG_PROC.h"
 #include "UART_PRINT.h"
 #include "ILI9488.h"
+#include "PLOT.h"
 
 #define RUN_PPG           1      // 1 = run the MAX30102 test
 #define PPG_PROCESS       1      // 1 = beat detection + HR on the IR channel
 #define PPG_SYNTHETIC     0      // 1 = stored synthetic PPG instead of the sensor
 #define PRINT_TO_UART     1      // 1 = printf to USART2 (ST-LINK COM port)
 #define RUN_FPGA          0      // 1 = run the FPGA link test
-#define RUN_TFT           1      // 1 = draw the 3A test screen on the TFT
+#define RUN_TFT           1      // 1 = use the TFT display
+#define TFT_STATIC_TEST   0      // 1 = 3A test screen, 0 = live PPG plot (3B)
+#define TIMING_PIN        PA12   // high while a plot column is drawn (scope)
+#define PPG_PLOT_Y        116    // top row of the PPG plot region
 #define COUNTER_TEST      0      // 1 = FPGA is running top_1e_link.sv
 #define FRAME_PERIOD_MS   10
 #define STATS_EVERY       100    // frames between stats lines (100 = 1 s)
@@ -104,8 +112,17 @@ int main(void) {
     // ---------------- TFT test screen (3A) ----------------
 #if RUN_TFT
     tftInit();
+#if TFT_STATIC_TEST
     tftTestScreen();
     printf("TFT: test screen drawn\n");
+#else
+    tftFillScreen(BLACK);
+    Plot ppgPlot;
+    plotInit(&ppgPlot, PPG_PLOT_Y, "PPG", CYAN);
+    pinMode(TIMING_PIN, GPIO_OUTPUT);
+    digitalWrite(TIMING_PIN, PIO_LOW);
+    printf("TFT: PPG plot ready\n");
+#endif
 #endif
 
     // ---------------- MAX30102 setup ----------------
@@ -203,6 +220,17 @@ int main(void) {
                     printf("%s", ppg.finger ? "# finger on\n" : "# finger off\n");
                     had_finger = ppg.finger;
                 }
+#if RUN_TFT && !TFT_STATIC_TEST
+                // One plot column per sample (flat line until a finger is on).
+                // Scale by the beat envelope so the trace fits for any finger;
+                // 1.25x leaves some room above the peaks. Minimum = PPG_MIN_THR
+                // so noise with no beats is not blown up to full height.
+                float scale = ppg.env;
+                if (scale < PPG_MIN_THR) scale = PPG_MIN_THR;
+                digitalWrite(TIMING_PIN, PIO_HIGH);
+                plotAddSample(&ppgPlot, ppg.y, scale * 1.25f);
+                digitalWrite(TIMING_PIN, PIO_LOW);
+#endif
 #endif
             }
         }
