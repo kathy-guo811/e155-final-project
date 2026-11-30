@@ -15,7 +15,7 @@
 // Pins:
 //   PA5  SPI1 SCK   → FPGA sclk (P26 via SW7 switch 3)
 //   PA6  SPI1 MISO  ← FPGA miso (P27 via SW7 switch 4)
-//   PB5  SPI1 MOSI  (configured by initSPI but not connected; FPGA ignores it)
+//   PA7  SPI1 MOSI  (configured by initSPI but not connected; FPGA ignores it)
 //   PA11 GPIO       → FPGA cs_n (P20 via SW7 switch 5)
 //
 // Frame layout (byte 0 first, multi-byte fields high byte first):
