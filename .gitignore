@@ -6,3 +6,6 @@ __pycache__/
 
 # Host test output (regenerated every time you run run_host_test.sh)
 mcu/test/out/
+
+# Generated log files during testing
+runs/
