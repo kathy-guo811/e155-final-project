@@ -1,7 +1,8 @@
 /*
 File: main.c
 Authors: Ishita Raje (MAX30102 test), Kathy Guo (FPGA link test, 1E)
-Date: 11/16/2026
+Date: 11/16/2026 (calibration pin added 11/28/2026,
+      UART output and PPG beat detection 2A/2B added 11/29/2026)
 
 Bring-up tests for both MCU data paths, run together in one 10 ms loop.
 
@@ -9,14 +10,30 @@ Bring-up tests for both MCU data paths, run together in one 10 ms loop.
     No sensor: prints "No ACK from MAX30102" and keeps running the FPGA test.
     Sensor:    prints PART_ID (expect 0x15), then streams
                P,red,ir
+    PPG_PROCESS = 1 runs beat detection (PPG_PROC.c) on IR and prints a line
+    per heartbeat:
+               B,peak_index,ibi_ms,hr_bpm_x10,rmssd_ms_x10,age
+    plus "# finger on" / "# finger off".
+    PPG_SYNTHETIC = 1 replaces the sensor with a stored 60 s synthetic PPG
+    (PPG_SYNTH.h, known beat intervals) fed at 100 Hz, for the 2B
+    "synthetic PPG with known intervals" check. No sensor needed.
+
+  Output: PRINT_TO_UART = 1 sends printf to USART2 = the ST-LINK virtual COM
+    port, 115200 8N1. Live plot:  python3 mcu/script/ppg_plot.py PORT
+    PRINT_TO_UART = 0 goes back to the SEGGER debug terminal.
 
   RUN_FPGA: reads the 16-byte GSR frame from the FPGA every 10 ms
     (FPGA_FRAME.c/.h). Prints one line per new GSR sample:
                G,seq,raw,filtered,baseline,delta,status,scr_count,scr_amp
     and every 100 frames (1 s) a stats line starting with "#".
     COUNTER_TEST = 1 checks every field against the pattern sent by
-    fpga/src/top_1e_test.sv.
+    fpga/src/top_1e_link.sv.
     1E passes when hdr_err, csum_err, seq_gaps and pattern_err stay 0 for 5 min.
+
+  Calibration: CAL_PIN drives the FPGA's mcu_cal input. It is high for the
+    first 30 s after reset (FPGA averages the resting GSR into the baseline,
+    SCR detection off), then low for the rest of the run. Sit still until
+    "# CAL END" prints.
 
   The "P," / "G," prefixes let a Python script split the two streams.
 */
@@ -26,13 +43,30 @@ Bring-up tests for both MCU data paths, run together in one 10 ms loop.
 #include "STM32L432KC_I2C.h"
 #include "MAX30102.h"
 #include "FPGA_FRAME.h"
+#include "PPG_PROC.h"
+#include "UART_PRINT.h"
 
 #define RUN_PPG           1      // 1 = run the MAX30102 test
-#define RUN_FPGA          1      // 1 = run the FPGA link test
-#define COUNTER_TEST      1      // 1 = FPGA is running top_1e_test.sv
+#define PPG_PROCESS       1      // 1 = beat detection + HR on the IR channel
+#define PPG_SYNTHETIC     0      // 1 = stored synthetic PPG instead of the sensor
+#define PRINT_TO_UART     1      // 1 = printf to USART2 (ST-LINK COM port)
+#define RUN_FPGA          0      // 1 = run the FPGA link test
+#define COUNTER_TEST      0      // 1 = FPGA is running top_1e_link.sv
 #define FRAME_PERIOD_MS   10
 #define STATS_EVERY       100    // frames between stats lines (100 = 1 s)
-#define PATTERN_BASELINE  0b0001001000110100   // must match top_1e_test.sv
+#define PATTERN_BASELINE  0b0001001000110100   // must match top_1e_link.sv
+#define CAL_PIN           PA8    // -> FPGA mcu_cal (high = calibrating)
+#define CAL_FRAMES        3000   // 30 s / 10 ms per loop pass
+
+#if PRINT_TO_UART
+#undef  putchar
+#define printf  uartPrintf
+#define putchar uartPutchar
+#endif
+
+#if PPG_SYNTHETIC
+#include "PPG_SYNTH.h"
+#endif
 
 static void printBinaryFrame(const uint8_t buf[FRAME_LEN]) {
     for (int i = 0; i < FRAME_LEN; i++) {
@@ -58,19 +92,27 @@ int main(void) {
     configureClock();          // 80 MHz
     gpioEnable(GPIO_PORT_A);
     gpioEnable(GPIO_PORT_B);
+#if PRINT_TO_UART
+    initUARTPrint();           // before the first printf
+#endif
 
     // ---------------- MAX30102 setup ----------------
     int ppg_ok = 0;
     uint32_t red[MAX_SAMPLES];
     uint32_t ir[MAX_SAMPLES];
 
-#if RUN_PPG
+#if RUN_PPG && PPG_SYNTHETIC
+    printf("PPG source: synthetic table, %d samples (%d s), looping\n",
+           PPG_SYNTH_LEN, PPG_SYNTH_LEN / 100);
+    ppg_ok = 1;
+    uint32_t synthIdx = 0;
+#elif RUN_PPG
     initI2C();
     int id = readPartID();
     if (id < 0) {
         printf("No ACK from MAX30102 (continuing without PPG)\n");
     } else {
-        printf("PART_ID = 0x%02X (expect 0x15)\n", id);
+        printf("PART_ID = 0x%X (expect 0x15)\n", id);
         if (initMAX30102()) {
             printf("MAX30102 init failed (continuing without PPG)\n");
         } else {
@@ -80,12 +122,26 @@ int main(void) {
     }
 #endif
 
+    PpgProc ppg;
+    PpgBeat beat;
+    int     had_finger = 0;
+    ppgReset(&ppg);
+
     // ---------------- FPGA link setup ----------------
 #if RUN_FPGA
     initFPGALink();
     printf("FPGA link: SPI1 mode 0, 1.25 MHz, frame every %d ms\n", FRAME_PERIOD_MS);
     printf("G,seq,raw,filtered,baseline,delta,status,scr_count,scr_amp\n");
 #endif
+
+    // ---------------- calibration pin ----------------
+    // Start calibrating right away: the FPGA builds the baseline while this is high.
+    pinMode(CAL_PIN, GPIO_OUTPUT);
+    digitalWrite(CAL_PIN, PIO_HIGH);
+    int      calibrating = 1;
+    uint32_t loops       = 0;     // loop passes since reset (one every 10 ms)
+    printf("# CAL START (sit still for 30 s)\n");
+
     initFrameTimer(FRAME_PERIOD_MS);
 
     uint8_t  buf[FRAME_LEN];
@@ -100,11 +156,42 @@ int main(void) {
     while (1) {
         waitFramePeriod();       // everything below runs once every 10 ms
 
+        // ---------------- calibration: end after 30 s ----------------
+        // Counted here, before any "continue", so every pass is counted.
+        // The calibrating flag makes this happen only once.
+        loops++;
+        if (calibrating && loops >= CAL_FRAMES) {
+            digitalWrite(CAL_PIN, PIO_LOW);
+            calibrating = 0;
+            printf("# CAL END\n");
+        }
+
         // ---------------- PPG: drain whatever the sensor has ----------------
         if (ppg_ok) {
+#if PPG_SYNTHETIC
+            // one stored sample per 10 ms pass = 100 Hz, like the sensor
+            int n = 1;
+            red[0] = 0;
+            ir[0]  = ppgSynth[synthIdx];
+            synthIdx = (synthIdx + 1) % PPG_SYNTH_LEN;
+#else
             int n = readPPG(red, ir, MAX_SAMPLES);
+#endif
             for (int i = 0; i < n; i++) {
                 printf("P,%lu,%lu\n", red[i], ir[i]);
+#if PPG_PROCESS
+                if (ppgProcess(&ppg, ir[i], &beat)) {
+                    // age = samples between the peak and now (for plotting)
+                    printf("B,%lu,%u,%d,%d,%lu\n", beat.idx, beat.ibi_ms,
+                           (int) (beat.hr_bpm * 10 + 0.5f),
+                           (int) (ppgRmssd(&ppg) * 10 + 0.5f),
+                           ppg.n - 1 - beat.idx);
+                }
+                if (ppg.finger != had_finger) {
+                    printf("%s", ppg.finger ? "# finger on\n" : "# finger off\n");
+                    had_finger = ppg.finger;
+                }
+#endif
             }
         }
 
