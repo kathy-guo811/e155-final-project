@@ -1,2 +1,8 @@
 .DS_Store
 **/.DS_Store
+
+# Python cache, created when ppg_plot.py imports ppg_model.py
+__pycache__/
+
+# Host test output (regenerated every time you run run_host_test.sh)
+mcu/test/out/
