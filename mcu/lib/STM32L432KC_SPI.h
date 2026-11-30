@@ -26,4 +26,15 @@ void initSPI(int br, int cpol, int cpha);
  *    -- return: the character received over SPI */
 uint8_t spiSendReceive(uint8_t send);
 
+/* Same as initSPI, but for SPI3 on PB3 (SCK) and PB5 (MOSI), AF6. No MISO.
+ * Used by the TFT display (ILI9488.c). */
+void initSPI3(int br, int cpol, int cpha);
+
+/* Queues one byte on SPI3 without waiting for it to finish. Use spi3Finish
+ * before raising CS. Does not read MISO, so it can stream pixels quickly. */
+void spi3Write(uint8_t send);
+
+/* Waits until SPI3 is done sending, then empties the receive FIFO. */
+void spi3Finish(void);
+
 #endif

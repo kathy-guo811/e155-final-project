@@ -2,7 +2,7 @@
 File: main.c
 Authors: Ishita Raje (MAX30102 test), Kathy Guo (FPGA link test, 1E)
 Date: 11/16/2026 (calibration pin added 11/28/2026,
-      UART output and PPG beat detection 2A/2B added 11/29/2026)
+      UART output and PPG beat detection 2A/2B added 11/29/2026) (calibration pin added 11/28/2026)
 
 Bring-up tests for both MCU data paths, run together in one 10 ms loop.
 
@@ -35,6 +35,9 @@ Bring-up tests for both MCU data paths, run together in one 10 ms loop.
     SCR detection off), then low for the rest of the run. Sit still until
     "# CAL END" prints.
 
+  RUN_TFT: draws the static 3A test screen on the ILI9488 TFT (SPI3,
+    ILI9488.c/.h) once at startup, before the 10 ms loop starts.
+
   The "P," / "G," prefixes let a Python script split the two streams.
 */
 
@@ -45,12 +48,14 @@ Bring-up tests for both MCU data paths, run together in one 10 ms loop.
 #include "FPGA_FRAME.h"
 #include "PPG_PROC.h"
 #include "UART_PRINT.h"
+#include "ILI9488.h"
 
 #define RUN_PPG           1      // 1 = run the MAX30102 test
 #define PPG_PROCESS       1      // 1 = beat detection + HR on the IR channel
 #define PPG_SYNTHETIC     0      // 1 = stored synthetic PPG instead of the sensor
 #define PRINT_TO_UART     1      // 1 = printf to USART2 (ST-LINK COM port)
 #define RUN_FPGA          0      // 1 = run the FPGA link test
+#define RUN_TFT           1      // 1 = draw the 3A test screen on the TFT
 #define COUNTER_TEST      0      // 1 = FPGA is running top_1e_link.sv
 #define FRAME_PERIOD_MS   10
 #define STATS_EVERY       100    // frames between stats lines (100 = 1 s)
@@ -95,7 +100,13 @@ int main(void) {
 #if PRINT_TO_UART
     initUARTPrint();           // before the first printf
 #endif
-    printf("\n# boot\n");
+
+    // ---------------- TFT test screen (3A) ----------------
+#if RUN_TFT
+    tftInit();
+    tftTestScreen();
+    printf("TFT: test screen drawn\n");
+#endif
 
     // ---------------- MAX30102 setup ----------------
     int ppg_ok = 0;
@@ -112,16 +123,6 @@ int main(void) {
     int id = readPartID();
     if (id < 0) {
         printf("No ACK from MAX30102 (continuing without PPG)\n");
-        if (i2cLastErrorISR) {
-            // timed out instead of a clean NACK: show which error bits were set
-            printf("  I2C1 ISR = 0x%08lX:%s%s%s%s%s\n", i2cLastErrorISR,
-                   (i2cLastErrorISR & I2C_ISR_BUSY)    ? " BUSY"    : "",
-                   (i2cLastErrorISR & I2C_ISR_TIMEOUT) ? " TIMEOUT" : "",
-                   (i2cLastErrorISR & I2C_ISR_ARLO)    ? " ARLO"    : "",
-                   (i2cLastErrorISR & I2C_ISR_BERR)    ? " BERR"    : "",
-                   (i2cLastErrorISR & I2C_ISR_NACKF)   ? " NACKF"   : "");
-            printf("  BUSY/TIMEOUT: a line is stuck low. ARLO/BERR: loose wire or no pull-ups.\n");
-        }
     } else {
         printf("PART_ID = 0x%X (expect 0x15)\n", id);
         if (initMAX30102()) {
