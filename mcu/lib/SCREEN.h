@@ -1,42 +1,61 @@
 // SCREEN.h
 // Ishita Raje
 // iraje@hmc.edu
-// 11/29/2026
+// 11/29/2026 (new layout and fonts 12/2/2026)
 //
-// The polygraph screen (task 3B): what goes where on the TFT.
+// The polygraph screen (task 3B) on the 480x320 TFT.
 //
-//   y   0- 25  title + state (CAL / LIVE)
-//   y  30-109  GSR plot (yellow, red while an SCR is in progress)
-//   y 116-195  PPG plot (cyan)
-//   y 204-253  HEART RATE | GSR DELTA | SCR COUNT
-//   y 262-299  (score bar, 4C)
+//   y   0- 25  "GSR" label ........................ status (Calibrating / Live)
+//   y  32-100  GSR trace (sky blue)
+//   y 110-202  "PPG" label, PPG trace (rose)
+//   y 212      divider
+//   y 224-267  Heart rate | GSR change | SCR events
+//   y 278      divider
+//   y 285-310  Stress score bar and percent
 //
 // Plots: call the sample functions as samples arrive (PPG 100 Hz, GSR 32 Hz).
-// Numbers: the set functions only store the value. screenUpdate() redraws a
-// number only if it changed, at most once per second each, and never more
-// than one number per call, so no single 10 ms loop pass gets a big spike.
+// Each new sample (or average of SCREEN_xxx_PER_COL samples) draws one column.
+//
+// Numbers, status and score: the set functions only store the value.
+// screenUpdate() redraws an item only if it changed, at most once per second
+// each, and never more than one item per call, so no single 10 ms loop pass
+// gets a big spike (a big-number redraw is a few ms over SPI).
 
 #ifndef SCREEN_H
 #define SCREEN_H
 
 #include <stdint.h>
 
-/* Clears the screen and draws the layout. Call after tftInit(). */
+// Samples averaged into one plot column (one column = one pixel, 452 columns).
+// GSR 32 Hz, 1 per column -> about 14 s across the screen.
+// PPG 100 Hz, 1 per column -> about 4.5 s across.
+#define SCREEN_GSR_PER_COL  1
+#define SCREEN_PPG_PER_COL  1
+
+/* Clears the screen and draws everything that never changes. Call after
+ * tftInit(). Starts in the calibrating state with every number "--". */
 void screenInit(void);
 
 /* One filtered PPG sample (ppg.y) and the beat envelope (ppg.env). */
 void screenPpgSample(float y, float env);
 
-/* One filtered GSR sample from the FPGA frame. scr_active colors it red. */
-void screenGsrSample(int16_t filtered, int scr_active);
+/* One filtered GSR sample from the FPGA frame. */
+void screenGsrSample(int16_t filtered);
 
 /* Store new values. hr_bpm <= 0 shows "--". */
 void screenSetHR(float hr_bpm);
 void screenSetGsr(int16_t delta, uint8_t scr_count);
-void screenSetCalibrating(int calibrating);
+
+/* seconds_left > 0: "Calibrating · N s", score shows "--", GSR change "--".
+ * seconds_left = 0: "Live". Safe to call every loop pass. */
+void screenSetCalibrating(int seconds_left);
+
+/* Stress score 0..100 for the bar (task 4C). Until this is called with a
+ * value >= 0, the score shows "--". A negative value goes back to "--". */
+void screenSetScore(int percent);
 
 /* Call once per 10 ms loop pass, with the pass count. Redraws at most one
- * changed number per call. */
+ * changed item per call. */
 void screenUpdate(uint32_t loops);
 
 #endif

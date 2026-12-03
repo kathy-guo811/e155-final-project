@@ -37,9 +37,10 @@ Bring-up tests for both MCU data paths, run together in one 10 ms loop.
 
   RUN_TFT: uses the ILI9488 TFT (SPI3, ILI9488.c/.h).
     TFT_STATIC_TEST = 1: draws the static 3A test screen once at startup.
-    TFT_STATIC_TEST = 0: live polygraph screen (SCREEN.c, PLOT.c, task 3B):
+    TFT_STATIC_TEST = 0: live polygraph screen (SCREEN.c, task 3B):
       sweeping PPG plot (needs PPG_PROCESS = 1), sweeping GSR plot (needs
-      RUN_FPGA = 1, red during an SCR), and heart rate / GSR delta / SCR count.
+      RUN_FPGA = 1), heart rate / GSR change / SCR events, a calibration
+      countdown, and the stress score bar ("--" until screenSetScore, 4C).
       TIMING_PIN is high while the screen is being drawn: measure it on the
       scope (each pulse = one plot column or one number redraw).
 
@@ -60,7 +61,7 @@ Bring-up tests for both MCU data paths, run together in one 10 ms loop.
 #define PPG_PROCESS       1      // 1 = beat detection + HR on the IR channel
 #define PPG_SYNTHETIC     0      // 1 = stored synthetic PPG instead of the sensor
 #define PRINT_TO_UART     1      // 1 = printf to USART2 (ST-LINK COM port)
-#define RUN_FPGA          0      // 1 = run the FPGA link test
+#define RUN_FPGA          1      // 1 = run the FPGA link test
 #define RUN_TFT           1      // 1 = use the TFT display
 #define TFT_STATIC_TEST   0      // 1 = 3A test screen, 0 = live polygraph screen (3B)
 #define TIMING_PIN        PA12   // high while the screen is drawn (scope)
@@ -118,6 +119,7 @@ int main(void) {
     printf("TFT: test screen drawn\n");
 #else
     screenInit();
+    screenSetCalibrating(CAL_FRAMES / 100);   // "Calibrating · 30 s"
     pinMode(TIMING_PIN, GPIO_OUTPUT);
     digitalWrite(TIMING_PIN, PIO_LOW);
     printf("TFT: polygraph screen ready\n");
@@ -198,7 +200,13 @@ int main(void) {
         }
 
 #if LIVE_SCREEN
-        // redraw at most one changed number (HR, delta, SCR count, state)
+        // countdown: seconds left, rounded up (30 at the start, 1 at the end)
+        if (calibrating) screenSetCalibrating((CAL_FRAMES - loops + 99) / 100);
+
+        // stress score (task 4C): call screenSetScore(0..100) here once it
+        // is computed. Until then the score shows "--".
+
+        // redraw at most one changed item (HR, delta, SCR count, status, score)
         digitalWrite(TIMING_PIN, PIO_HIGH);
         screenUpdate(loops);
         digitalWrite(TIMING_PIN, PIO_LOW);
@@ -287,7 +295,7 @@ int main(void) {
 #if LIVE_SCREEN
             // one GSR plot column per new sample (32 Hz)
             digitalWrite(TIMING_PIN, PIO_HIGH);
-            screenGsrSample(f.filtered, (f.status & STATUS_SCR_ACTIVE) != 0);
+            screenGsrSample(f.filtered);
             digitalWrite(TIMING_PIN, PIO_LOW);
             screenSetGsr(f.delta, f.scr_count);
 #endif
