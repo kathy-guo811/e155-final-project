@@ -2,7 +2,8 @@
 File: main.c
 Authors: Ishita Raje (MAX30102 test), Kathy Guo (FPGA link test, 1E)
 Date: 11/16/2026 (calibration pin added 11/28/2026,
-      UART output and PPG beat detection 2A/2B added 11/29/2026) (calibration pin added 11/28/2026)
+      UART output and PPG beat detection 2A/2B added 11/29/2026,
+      session state machine 4B and response score 4C added 12/5/2026)
 
 Bring-up tests for both MCU data paths, run together in one 10 ms loop.
 
@@ -30,10 +31,22 @@ Bring-up tests for both MCU data paths, run together in one 10 ms loop.
     fpga/src/top_1e_link.sv.
     1E passes when hdr_err, csum_err, seq_gaps and pattern_err stay 0 for 5 min.
 
-  Calibration: CAL_PIN drives the FPGA's mcu_cal input. It is high for the
-    first 30 s after reset (FPGA averages the resting GSR into the baseline,
-    SCR detection off), then low for the rest of the run. Sit still until
-    "# CAL END" prints.
+  Session (4B, SESSION.c): two active-low buttons with internal pull-ups.
+    IDLE --Start--> CALIBRATE 30 s --> QUESTION 1 min --> DONE --Start--> ...
+    Reset from any state goes back to IDLE and clears the baselines.
+    AUTO_START = 1 presses Start once at boot (bench testing without buttons).
+    CAL_PIN drives the FPGA's mcu_cal input: high only during CALIBRATE
+    (the FPGA averages the resting GSR into its baseline, SCR detection off).
+    Each new calibration replaces the FPGA baseline. Prints
+      # CAL START / # CAL END / # BASELINE ... / # QUESTION START / # RESET
+    and during questioning one line per second:
+      S,second,score,hr_bpm_x10,gsr_delta,scr_events,hr%,hrv%,gsr%,scr%
+    (each % is that part of the score, 0..100, or -1 if left out), then
+      # SESSION DONE mean_score=.. peak_score=.. scr_events=.. ...
+
+  Response score (4C, SCORE.c): 0..100 from heart-rate rise, HRV drop,
+    GSR delta and SCR events, each relative to this person's calibration.
+    Shown on the score bar during questioning and frozen when DONE.
 
   RUN_TFT: uses the ILI9488 TFT (SPI3, ILI9488.c/.h).
     TFT_STATIC_TEST = 1: draws the static 3A test screen once at startup.
@@ -56,6 +69,8 @@ Bring-up tests for both MCU data paths, run together in one 10 ms loop.
 #include "UART_PRINT.h"
 #include "ILI9488.h"
 #include "SCREEN.h"
+#include "SESSION.h"
+#include "SCORE.h"
 
 #define RUN_PPG           1      // 1 = run the MAX30102 test
 #define PPG_PROCESS       1      // 1 = beat detection + HR on the IR channel
@@ -71,7 +86,9 @@ Bring-up tests for both MCU data paths, run together in one 10 ms loop.
 #define STATS_EVERY       100    // frames between stats lines (100 = 1 s)
 #define PATTERN_BASELINE  0b0001001000110100   // must match top_1e_link.sv
 #define CAL_PIN           PA8    // -> FPGA mcu_cal (high = calibrating)
-#define CAL_FRAMES        3000   // 30 s / 10 ms per loop pass
+#define START_PIN         PA3     // Start button to GND (A0 on the Nucleo-32)
+#define RESET_PIN         PA4    // Reset button to GND (A1 on the Nucleo-32)
+#define AUTO_START        0      // 1 = press Start once at boot (no buttons needed)
 
 #if PRINT_TO_UART
 #undef  putchar
@@ -102,6 +119,32 @@ static int checkPattern(const GsrFrame *f) {
         && ((f->status & STATUS_SCR_ACTIVE) != 0) == (n & 1);
 }
 
+// Input with the internal pull-up (pinResistor is declared in the GPIO
+// library but not implemented, so set PUPDR directly: 01 = pull-up).
+static void buttonPinInit(int pin) {
+    pinMode(pin, GPIO_INPUT);
+    GPIO_TypeDef *port = gpioPinToBase(pin);
+    int off = gpioPinOffset(pin);
+    port->PUPDR &= ~(0b11u << (2 * off));
+    port->PUPDR |=  (0b01u << (2 * off));
+}
+
+#if LIVE_SCREEN
+static int screenPhase(SessionState st) {
+    switch (st) {
+        case SESSION_CALIBRATE: return SCREEN_CAL;
+        case SESSION_QUESTION:  return SCREEN_LIVE;
+        case SESSION_DONE:      return SCREEN_DONE;
+        default:                return SCREEN_IDLE;
+    }
+}
+#endif
+
+// A score part (0..1, or -1 if left out) as a whole percent for printing
+static int pct(float part) {
+    return part < 0 ? -1 : (int) (part * 100 + 0.5f);
+}
+
 int main(void) {
     configureFlash();
     configureClock();          // 80 MHz
@@ -118,8 +161,7 @@ int main(void) {
     tftTestScreen();
     printf("TFT: test screen drawn\n");
 #else
-    screenInit();
-    screenSetCalibrating(CAL_FRAMES / 100);   // "Calibrating · 30 s"
+    screenInit();                             // "Press Start"
     pinMode(TIMING_PIN, GPIO_OUTPUT);
     digitalWrite(TIMING_PIN, PIO_LOW);
     printf("TFT: polygraph screen ready\n");
@@ -164,13 +206,32 @@ int main(void) {
     printf("G,seq,raw,filtered,baseline,delta,status,scr_count,scr_amp\n");
 #endif
 
-    // ---------------- calibration pin ----------------
-    // Start calibrating right away: the FPGA builds the baseline while this is high.
+    // ---------------- session, buttons, score ----------------
+    // CAL_PIN stays low until Start: the FPGA only builds its baseline while
+    // it is high.
     pinMode(CAL_PIN, GPIO_OUTPUT);
-    digitalWrite(CAL_PIN, PIO_HIGH);
-    int      calibrating = 1;
-    uint32_t loops       = 0;     // loop passes since reset (one every 10 ms)
-    printf("# CAL START (sit still for 30 s)\n");
+    digitalWrite(CAL_PIN, PIO_LOW);
+    buttonPinInit(START_PIN);
+    buttonPinInit(RESET_PIN);
+
+    Session  sess;
+    Button   startBtn, resetBtn;
+    Score    score;
+    sessionInit(&sess);
+    buttonInit(&startBtn);
+    buttonInit(&resetBtn);
+    scoreReset(&score);
+
+    uint32_t loops      = 0;      // loop passes since power-up (one every 10 ms)
+    uint8_t  lastScr    = 0;      // FPGA scr_count in the latest frame
+    uint8_t  scrStart   = 0;      // FPGA scr_count when questioning began
+    int      scoreNow   = -1;
+    // questioning summary
+    uint32_t qScoreSum  = 0, qScoreN = 0;
+    int      qPeak      = -1;
+    float    qHrSum     = 0;
+    uint32_t qHrN       = 0;
+    printf("# READY (press Start)\n");
 
     initFrameTimer(FRAME_PERIOD_MS);
 
@@ -186,25 +247,82 @@ int main(void) {
     while (1) {
         waitFramePeriod();       // everything below runs once every 10 ms
 
-        // ---------------- calibration: end after 30 s ----------------
-        // Counted here, before any "continue", so every pass is counted.
-        // The calibrating flag makes this happen only once.
+        // ---------------- session (4B) ----------------
+        // Runs here, before any "continue", so every pass is counted.
         loops++;
-        if (calibrating && loops >= CAL_FRAMES) {
-            digitalWrite(CAL_PIN, PIO_LOW);
-            calibrating = 0;
-            printf("# CAL END\n");
-#if LIVE_SCREEN
-            screenSetCalibrating(0);
+        int startPress = buttonPressed(&startBtn, digitalRead(START_PIN));
+        int resetPress = buttonPressed(&resetBtn, digitalRead(RESET_PIN));
+#if AUTO_START
+        if (loops == 1) startPress = 1;
 #endif
+
+        switch (sessionStep(&sess, startPress, resetPress)) {
+            case SESSION_EV_CAL_START:
+                digitalWrite(CAL_PIN, PIO_HIGH);   // FPGA starts a fresh baseline
+                scoreReset(&score);
+                printf("# CAL START (sit still for 30 s)\n");
+                break;
+
+            case SESSION_EV_QUESTION_START:
+                digitalWrite(CAL_PIN, PIO_LOW);    // FPGA holds its baseline
+                scoreEndCal(&score);
+                scrStart  = lastScr;               // SCR events count from here
+                qScoreSum = 0; qScoreN = 0; qPeak = -1;
+                qHrSum    = 0; qHrN    = 0;
+                printf("# CAL END\n");
+                printf("# BASELINE hr_x10=%d hr_sd_x10=%d (%s) rmssd_x10=%d (%s) "
+                       "gsr_sd=%d gsr_range=%d (%s)\n",
+                       (int) (score.hrBase * 10 + 0.5f), (int) (score.hrSd * 10 + 0.5f),
+                       score.hrOk ? "ok" : "too few beats",
+                       (int) (score.rmBase * 10 + 0.5f), score.rmOk ? "ok" : "too few",
+                       (int) (score.gsrSd + 0.5f), (int) (score.gsrRange + 0.5f),
+                       score.gsrOk ? "ok" : "no GSR");
+                printf("# QUESTION START (1 min)\n");
+                break;
+
+            case SESSION_EV_DONE:
+                printf("# SESSION DONE mean_score=%d peak_score=%d scr_events=%lu "
+                       "hr_base_x10=%d hr_mean_x10=%d\n",
+                       qScoreN ? (int) ((qScoreSum + qScoreN / 2) / qScoreN) : -1,
+                       qPeak, score.scrEvents,
+                       (int) (score.hrBase * 10 + 0.5f),
+                       qHrN ? (int) (qHrSum / qHrN * 10 + 0.5f) : 0);
+                break;
+
+            case SESSION_EV_RESET:
+                digitalWrite(CAL_PIN, PIO_LOW);
+                scoreReset(&score);                // MCU baselines cleared
+                scrStart = lastScr;
+                printf("# RESET (press Start)\n");
+#if LIVE_SCREEN
+                screenSetScore(-1);
+                screenSetGsr(0, 0);
+#endif
+                break;
+
+            default:
+                break;
+        }
+
+        // ---------------- response score (4C) ----------------
+        scoreNow = scoreTick(&score);              // -1 unless questioning
+        if (sess.state == SESSION_QUESTION) {
+            if (scoreNow >= 0) {
+                qScoreSum += (uint32_t) scoreNow;
+                qScoreN++;
+                if (scoreNow > qPeak) qPeak = scoreNow;
+            }
+            if (sess.ticks % 100 == 0) {           // once per second
+                printf("S,%lu,%d,%d,%d,%lu,%d,%d,%d,%d\n",
+                       sess.ticks / 100, scoreNow,
+                       (int) (score.hr * 10 + 0.5f), score.delta, score.scrEvents,
+                       pct(score.cHr), pct(score.cHrv), pct(score.cGsr), pct(score.cScr));
+            }
         }
 
 #if LIVE_SCREEN
-        // countdown: seconds left, rounded up (30 at the start, 1 at the end)
-        if (calibrating) screenSetCalibrating((CAL_FRAMES - loops + 99) / 100);
-
-        // stress score (task 4C): call screenSetScore(0..100) here once it
-        // is computed. Until then the score shows "--".
+        screenSetPhase(screenPhase(sess.state), sessionSecondsLeft(&sess));
+        if (sess.state == SESSION_QUESTION) screenSetScore(scoreNow);   // frozen when DONE
 
         // redraw at most one changed item (HR, delta, SCR count, status, score)
         digitalWrite(TIMING_PIN, PIO_HIGH);
@@ -227,6 +345,13 @@ int main(void) {
                 printf("P,%lu,%lu\n", red[i], ir[i]);
 #if PPG_PROCESS
                 if (ppgProcess(&ppg, ir[i], &beat)) {
+                    if (beat.hr_bpm > 0) {
+                        scoreBeat(&score, beat.hr_bpm, ppgRmssd(&ppg));
+                        if (sess.state == SESSION_QUESTION) {
+                            qHrSum += beat.hr_bpm;
+                            qHrN++;
+                        }
+                    }
                     // age = samples between the peak and now (for plotting)
                     printf("B,%lu,%u,%d,%d,%lu\n", beat.idx, beat.ibi_ms,
                            (int) (beat.hr_bpm * 10 + 0.5f),
@@ -239,6 +364,7 @@ int main(void) {
                 if (ppg.finger != had_finger) {
                     printf("%s", ppg.finger ? "# finger on\n" : "# finger off\n");
                     had_finger = ppg.finger;
+                    if (!ppg.finger) scoreNoFinger(&score);
 #if LIVE_SCREEN
                     if (!ppg.finger) screenSetHR(0);   // finger off: show "--"
 #endif
@@ -289,6 +415,8 @@ int main(void) {
 #endif
             prev_raw      = f.raw;
             have_prev_raw = 1;
+            scoreGsr(&score, f.filtered, f.delta, f.scr_count, f.scr_amp);
+            lastScr = f.scr_count;
             printf("G,%u,%d,%d,%d,%d,%u,%u,%u\n",
                    f.seq, f.raw, f.filtered, f.baseline, f.delta,
                    f.status, f.scr_count, f.scr_amp);
@@ -297,7 +425,8 @@ int main(void) {
             digitalWrite(TIMING_PIN, PIO_HIGH);
             screenGsrSample(f.filtered);
             digitalWrite(TIMING_PIN, PIO_LOW);
-            screenSetGsr(f.delta, f.scr_count);
+            // SCR events since questioning began (uint8_t math handles the wrap)
+            screenSetGsr(f.delta, (uint8_t) (f.scr_count - scrStart));
 #endif
         }
 

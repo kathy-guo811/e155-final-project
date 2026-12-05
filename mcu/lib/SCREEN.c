@@ -1,7 +1,8 @@
 // SCREEN.c
 // Ishita Raje
 // iraje@hmc.edu
-// 11/29/2026 (new layout and fonts 12/2/2026)
+// 11/29/2026 (new layout and fonts 12/2/2026,
+//             session phases for 4B added 12/5/2026 by Kathy Guo)
 //
 // The polygraph screen (task 3B). See SCREEN.h for the layout.
 //
@@ -121,7 +122,8 @@ static int      barFill = 0;        // bar columns currently colored (0..300)
 static int     hr = 0;           static int hrDirty = 0;
 static int16_t delta = 0;        static int deltaDirty = 0;
 static int     scrCount = -1;    static int scrDirty = 0;      // -1 = no frame yet
-static int     calSeconds = 1;   static int statusDirty = 1;   // >0 = calibrating
+static int     phase = SCREEN_IDLE;                           // session phase (4B)
+static int     phaseSeconds = 0; static int statusDirty = 1;   // countdown, 0 = none
 static int     score = -1;       static int scoreDirty = 1;    // -1 = no score yet
 
 // Text currently on screen, so it can be compared and erased
@@ -130,6 +132,11 @@ static char deltaText[8] = "--";
 static char scrText[6]   = "--";
 static char scoreText[6] = "";
 static int  statusLeft   = X_END + 1;   // left edge of what the status covers
+
+// Numbers (GSR change, score) are only meaningful once calibration is done.
+static int showValues(void) {
+    return phase == SCREEN_LIVE || phase == SCREEN_DONE;
+}
 
 ///////////////////////////////////////////////////////////////////////////////
 // Text
@@ -360,7 +367,7 @@ static void setBarFill(int fill) {
     barFill = fill;
 }
 
-// Redraws the score row. Calibrating or no score yet: empty bar and "--".
+// Redraws the score row. Idle, calibrating or no score yet: empty bar and "--".
 // Otherwise: bar fill = 300 * score / 100 = 3 * score, percent in grad color.
 // The old text is erased first because "100%" reaches over the right end of
 // the bar; setBarFill then repairs those bar columns before the new text.
@@ -369,7 +376,7 @@ static void drawScore(void) {
     int      fill;
     uint32_t color;
 
-    if (calSeconds > 0 || score < 0) {
+    if (!showValues() || score < 0) {
         strcpy(s, "--");
         fill  = 0;
         color = C_DIM;
@@ -389,25 +396,39 @@ static void drawScore(void) {
 ///////////////////////////////////////////////////////////////////////////////
 
 // Redraws the status, right-aligned so it ends at X_END, with an 8 px dot
-// 12 px left of the text.
+// 12 px left of the text:
+//   idle         "Press Start"          dim
+//   calibrating  "Calibrating · 18 s"   amber dot
+//   questioning  "Live · 45 s"          green
+//   done         "Done"                 sky blue
+// The · is a 2x2 square between two spaces.
 static void drawStatus(void) {
     tftFillRect(statusLeft, 8, X_END + 1 - statusLeft, 18, C_BG);   // erase old
 
-    if (calSeconds > 0) {
-        // "Calibrating · 18 s": the · is a 2x2 square between two spaces
-        char num[8];
-        snprintf(num, sizeof num, " %d s", calSeconds);
-        int x = X_END - (textWidth("Calibrating ", F_LABEL) + 2 + textWidth(num, F_LABEL));
-        statusLeft = x - 12;
-        fillCircle(x - 12, 11, 8, C_AMBER);
-        x = drawText(x, STATUS_Y, "Calibrating ", F_LABEL, C_TEXT);
-        tftFillRect(x, STATUS_Y - 5, 2, 2, C_TEXT);
-        drawText(x + 2, STATUS_Y, num, F_LABEL, C_TEXT);
-    } else {
-        int x = X_END - textWidth("Live", F_LABEL);
-        statusLeft = x - 12;
-        fillCircle(x - 12, 11, 8, C_GREEN);
-        drawText(x, STATUS_Y, "Live", F_LABEL, C_GREEN);
+    const char *word;
+    uint32_t    dot, color;
+    switch (phase) {
+        case SCREEN_CAL:  word = "Calibrating"; dot = C_AMBER; color = C_TEXT;  break;
+        case SCREEN_LIVE: word = "Live";        dot = C_GREEN; color = C_GREEN; break;
+        case SCREEN_DONE: word = "Done";        dot = C_SKY;   color = C_SKY;   break;
+        default:          word = "Press Start"; dot = C_DIM;   color = C_DIM;   break;
+    }
+
+    char num[8] = "";
+    int  numW   = 0;                          // " · N s" width, 0 if no countdown
+    if (phaseSeconds > 0 && (phase == SCREEN_CAL || phase == SCREEN_LIVE)) {
+        snprintf(num, sizeof num, " %d s", phaseSeconds);
+        numW = textWidth(" ", F_LABEL) + 2 + textWidth(num, F_LABEL);
+    }
+
+    int x = X_END - (textWidth(word, F_LABEL) + numW);
+    statusLeft = x - 12;
+    fillCircle(x - 12, 11, 8, dot);
+    x = drawText(x, STATUS_Y, word, F_LABEL, color);
+    if (numW) {
+        x = drawText(x, STATUS_Y, " ", F_LABEL, color);
+        tftFillRect(x, STATUS_Y - 5, 2, 2, color);
+        drawText(x + 2, STATUS_Y, num, F_LABEL, color);
     }
 }
 
@@ -503,15 +524,22 @@ void screenSetGsr(int16_t d, uint8_t n) {
     if (n != scrCount) { scrCount = n; scrDirty = 1; }
 }
 
-void screenSetCalibrating(int seconds_left) {
+void screenSetPhase(int p, int seconds_left) {
     if (seconds_left < 0) seconds_left = 0;
-    if (seconds_left == calSeconds) return;
-    if ((seconds_left > 0) != (calSeconds > 0)) {   // calibrating <-> live
+    if (p == phase && seconds_left == phaseSeconds) return;
+    int wasShown = showValues();
+    phase        = p;
+    phaseSeconds = seconds_left;
+    statusDirty  = 1;
+    if (showValues() != wasShown) {   // GSR change and score: "--" <-> values
         scoreDirty = 1;
-        deltaDirty = 1;                             // GSR change is "--" while calibrating
+        deltaDirty = 1;
     }
-    calSeconds  = seconds_left;
-    statusDirty = 1;
+}
+
+void screenSetCalibrating(int seconds_left) {
+    if (seconds_left > 0) screenSetPhase(SCREEN_CAL, seconds_left);
+    else                  screenSetPhase(SCREEN_LIVE, 0);
 }
 
 void screenSetScore(int percent) {
@@ -536,7 +564,7 @@ void screenUpdate(uint32_t loops) {
         hrDirty = 0;
     }
     else if (slot == SLOT_DELTA && deltaDirty) {
-        if (calSeconds > 0) strcpy(s, "--");
+        if (!showValues()) strcpy(s, "--");
         else                snprintf(s, sizeof s, "%+d", delta);   // "+123", "-40", "+0"
         if (strcmp(s, deltaText) != 0) replaceValue(DELTA_X, deltaText, s);
         deltaDirty = 0;

@@ -1,11 +1,11 @@
 // SCREEN.h
 // Ishita Raje
 // iraje@hmc.edu
-// 11/29/2026 (new layout and fonts 12/2/2026)
+// 11/29/2026 (new layout and fonts 12/2/2026, session phases 12/5/2026)
 //
 // The polygraph screen (task 3B) on the 480x320 TFT.
 //
-//   y   0- 25  "GSR" label ........................ status (Calibrating / Live)
+//   y   0- 25  "GSR" label ..... status (Press Start / Calibrating / Live / Done)
 //   y  32-100  GSR trace (sky blue)
 //   y 110-202  "PPG" label, PPG trace (rose)
 //   y 212      divider
@@ -32,8 +32,14 @@
 #define SCREEN_GSR_PER_COL  1
 #define SCREEN_PPG_PER_COL  1
 
+// Session phases for screenSetPhase (task 4B)
+#define SCREEN_IDLE  0    // "Press Start"
+#define SCREEN_CAL   1    // "Calibrating · N s"
+#define SCREEN_LIVE  2    // "Live · N s" (or "Live" with seconds_left = 0)
+#define SCREEN_DONE  3    // "Done", numbers and score stay frozen
+
 /* Clears the screen and draws everything that never changes. Call after
- * tftInit(). Starts in the calibrating state with every number "--". */
+ * tftInit(). Starts in the idle state with every number "--". */
 void screenInit(void);
 
 /* One filtered PPG sample (ppg.y) and the beat envelope (ppg.env). */
@@ -46,8 +52,11 @@ void screenGsrSample(int16_t filtered);
 void screenSetHR(float hr_bpm);
 void screenSetGsr(int16_t delta, uint8_t scr_count);
 
-/* seconds_left > 0: "Calibrating · N s", score shows "--", GSR change "--".
- * seconds_left = 0: "Live". Safe to call every loop pass. */
+/* Session phase and its countdown. In IDLE and CAL the score and GSR change
+ * show "--". Safe to call every loop pass (only redraws when it changes). */
+void screenSetPhase(int phase, int seconds_left);
+
+/* Older shortcut: seconds_left > 0 is CAL with that countdown, 0 is LIVE. */
 void screenSetCalibrating(int seconds_left);
 
 /* Stress score 0..100 for the bar (task 4C). Until this is called with a
