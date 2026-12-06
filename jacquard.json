@@ -1,0 +1,19 @@
+{
+  "top": "tb_ads1118",
+  "build": {
+    "board": "upduino-v3.1",
+    "top": "final_project",
+    "frontend": "slang",
+    "pins": {
+      "adc_cs_n": 3,
+      "adc_din": 44,
+      "adc_dout": 6,
+      "adc_sclk": 4,
+      "led": 39,
+      "mcu_cal": 21,
+      "mcu_cs_n": 20,
+      "mcu_miso": 27,
+      "mcu_sclk": 26
+    }
+  }
+}

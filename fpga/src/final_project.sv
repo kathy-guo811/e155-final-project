@@ -15,7 +15,8 @@
 module final_project #(
     parameter int                 TICK_PERIOD = 375_000,  // 12 MHz / 375,000 = 32 Hz
     parameter int                 CAL_SHIFT   = 9,        // baseline = average of 512 samples
-    parameter logic signed [15:0] SLOPE_TH = 16'sd40   // was 8; tune on recordings) (
+        parameter logic signed [15:0] SLOPE_TH    = 16'sd40   // was 8; tune on recordings
+) (
     // ADS1118 (FPGA is SPI master, mode 1)
     output logic adc_cs_n,
     output logic adc_sclk,
