@@ -145,6 +145,7 @@ static int pct(float part) {
     return part < 0 ? -1 : (int) (part * 100 + 0.5f);
 }
 
+
 int main(void) {
     configureFlash();
     configureClock();          // 80 MHz
