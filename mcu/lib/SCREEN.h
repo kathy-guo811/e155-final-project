@@ -67,4 +67,21 @@ void screenSetScore(int percent);
  * changed item per call. */
 void screenUpdate(uint32_t loops);
 
+// End-of-session summary (shown over the two plots when the session is Done)
+typedef struct {
+    int meanScore, peakScore;   // response score 0..100, -1 = none
+    int scrEvents;              // SCRs during questioning
+    int hrBase, hrMean;         // bpm at baseline / during questioning, 0 = none
+    int peakDelta;              // biggest GSR change (codes)
+    int haveDelta;              // 0 = no GSR data, show "--"
+} ScreenSummary;
+
+/* Covers the plot area with the summary. Drawn a few rows per screenUpdate
+ * call so no single loop pass takes long; the plots pause while it shows. */
+void screenShowSummary(const ScreenSummary *s);
+
+/* Clears the summary and restarts both plots. Does nothing if none is shown.
+ * Call on Start and Reset. */
+void screenHideSummary(void);
+
 #endif

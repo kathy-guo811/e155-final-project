@@ -2,7 +2,8 @@
 // Ishita Raje
 // iraje@hmc.edu
 // 11/29/2026 (new layout and fonts 12/2/2026,
-//             session phases for 4B added 12/5/2026 by Kathy Guo)
+//             session phases for 4B added 12/5/2026,
+//             end-of-session summary added 12/6/2026 by Kathy Guo)
 //
 // The polygraph screen (task 3B). See SCREEN.h for the layout.
 //
@@ -110,6 +111,21 @@ typedef struct {
 } Trace;
 
 static Trace gsrTrace, ppgTrace;
+
+// End-of-session summary over the plot area (rows SUM_TOP..SUM_BOTTOM).
+// Drawn and erased in small steps from screenUpdate so no pass runs long.
+#define SUM_TOP        28
+#define SUM_BOTTOM     208
+#define SUM_ROWS_STEP  4       // rows cleared per pass (~4 ms at 10 MHz SPI)
+#define SUM_VALUE_X    230     // value column
+#define SUM_MEDIUM     30      // peak score for "Medium" response
+#define SUM_HIGH       60      // peak score for "High" response
+
+enum { SUM_NONE, SUM_CLEAR_SHOW, SUM_DRAW, SUM_SHOWN, SUM_CLEAR_HIDE };
+static int           sumState = SUM_NONE;
+static int           sumRow;           // next row to clear
+static int           sumLine;          // next text line to draw
+static ScreenSummary sum;
 
 static int   gsrStarted = 0;
 static float gsrCenter  = 0;
@@ -486,12 +502,14 @@ void screenInit(void) {
 ///////////////////////////////////////////////////////////////////////////////
 
 void screenPpgSample(float y, float env) {
+    if (sumState != SUM_NONE) return;                // summary covers the plots
     float scale = env;
     if (scale < PPG_MIN_SCALE) scale = PPG_MIN_SCALE;
     tracePush(&ppgTrace, y, scale * 1.25f);         // 1.25x: room above the peaks
 }
 
 void screenGsrSample(int16_t filtered) {
+    if (sumState != SUM_NONE) return;                // summary covers the plots
     float x = (float) filtered;
 
     if (!gsrStarted) {                 // first sample: start centered on it
@@ -548,9 +566,13 @@ void screenSetScore(int percent) {
     if (percent != score) { score = percent; scoreDirty = 1; }
 }
 
+static int summaryStep(void);
+
 void screenUpdate(uint32_t loops) {
     uint32_t slot = loops % 100;
     char s[8];
+
+    if (summaryStep()) return;      // a summary step used this pass
 
     if (slot == SLOT_HR && hrDirty) {
         // "bpm" moves with the end of the number, so erase and redraw it too
@@ -581,5 +603,104 @@ void screenUpdate(uint32_t loops) {
     else if (slot == SLOT_SCORE && scoreDirty) {
         drawScore();
         scoreDirty = 0;
+    }
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// End-of-session summary
+///////////////////////////////////////////////////////////////////////////////
+
+void screenShowSummary(const ScreenSummary *s) {
+    sum      = *s;
+    sumState = SUM_CLEAR_SHOW;
+    sumRow   = SUM_TOP;
+    sumLine  = 0;
+}
+
+void screenHideSummary(void) {
+    if (sumState == SUM_NONE) return;
+    sumState = SUM_CLEAR_HIDE;
+    sumRow   = SUM_TOP;
+}
+
+// One summary row: dim label on the left, value in the value column.
+static void summaryRow(int baseline, const char *label, const char *value,
+                       uint32_t color) {
+    drawText(X_LEFT, baseline, label, F_SMALL, C_DIM);
+    drawText(SUM_VALUE_X, baseline, value, F_LABEL, color);
+}
+
+// Draws text line n of the summary. Returns 0 once every line is drawn.
+static int summaryLine(int n) {
+    char v[24];
+    switch (n) {
+        case 0: {                                   // title and response level
+            drawText(X_LEFT, 56, "Session summary", F_LABEL, C_TEXT);
+            const char *level; uint32_t c;
+            if      (sum.peakScore < 0)          { level = "--";     c = C_DIM;   }
+            else if (sum.peakScore >= SUM_HIGH)  { level = "High";   c = C_RED;   }
+            else if (sum.peakScore >= SUM_MEDIUM){ level = "Medium"; c = C_AMBER; }
+            else                                 { level = "Low";    c = C_GREEN; }
+            char t[24];
+            snprintf(t, sizeof t, "%s response", level);
+            drawText(X_END - textWidth(t, F_LABEL), 56, t, F_LABEL, c);
+            return 1;
+        }
+        case 1:
+            if (sum.meanScore >= 0)
+                snprintf(v, sizeof v, "mean %d   peak %d", sum.meanScore, sum.peakScore);
+            else strcpy(v, "--");
+            summaryRow(90, "Response score", v, C_TEXT);
+            return 1;
+        case 2:
+            snprintf(v, sizeof v, "%d", sum.scrEvents);
+            summaryRow(118, "SCR events", v, C_SKY);
+            return 1;
+        case 3:
+            if (sum.hrBase > 0 && sum.hrMean > 0)
+                snprintf(v, sizeof v, "rest %d -> %d bpm", sum.hrBase, sum.hrMean);
+            else strcpy(v, "--");
+            summaryRow(146, "Heart rate", v, C_ROSE);
+            return 1;
+        case 4:
+            if (sum.haveDelta) snprintf(v, sizeof v, "%+d", sum.peakDelta);
+            else strcpy(v, "--");
+            summaryRow(174, "Peak GSR change", v, C_SKY);
+            return 1;
+        case 5:
+            drawText(X_LEFT, 202, "Press Start to run again", F_SMALL, C_DIM);
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+// Does one step of drawing or erasing the summary.
+//    -- return: 1 if it used this pass (screenUpdate then skips its own redraw)
+static int summaryStep(void) {
+    switch (sumState) {
+        case SUM_CLEAR_SHOW:
+        case SUM_CLEAR_HIDE: {
+            int rows = SUM_BOTTOM + 1 - sumRow;
+            if (rows > SUM_ROWS_STEP) rows = SUM_ROWS_STEP;
+            tftFillRect(X_LEFT, sumRow, CONTENT_W, rows, C_BG);
+            sumRow += rows;
+            if (sumRow > SUM_BOTTOM) {
+                if (sumState == SUM_CLEAR_SHOW) {
+                    sumState = SUM_DRAW;
+                } else {                    // erased: put the plots back
+                    drawText(X_LEFT, PPG_LABEL_Y, "PPG", F_LABEL, C_ROSE);
+                    traceInit(&gsrTrace, GSR_TOP, GSR_BOTTOM, C_SKY,  SCREEN_GSR_PER_COL);
+                    traceInit(&ppgTrace, PPG_TOP, PPG_BOTTOM, C_ROSE, SCREEN_PPG_PER_COL);
+                    sumState = SUM_NONE;
+                }
+            }
+            return 1;
+        }
+        case SUM_DRAW:
+            if (!summaryLine(sumLine++)) sumState = SUM_SHOWN;
+            return 1;
+        default:                            // SUM_NONE or SUM_SHOWN
+            return 0;
     }
 }

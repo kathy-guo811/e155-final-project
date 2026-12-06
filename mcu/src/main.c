@@ -230,6 +230,7 @@ int main(void) {
     // questioning summary
     uint32_t qScoreSum  = 0, qScoreN = 0;
     int      qPeak      = -1;
+    int      qPeakDelta = -32768;   // biggest GSR change while questioning
     float    qHrSum     = 0;
     uint32_t qHrN       = 0;
     printf("# READY (press Start)\n");
@@ -262,13 +263,16 @@ int main(void) {
                 digitalWrite(CAL_PIN, PIO_HIGH);   // FPGA starts a fresh baseline
                 scoreReset(&score);
                 printf("# CAL START (sit still for 30 s)\n");
+#if LIVE_SCREEN
+                screenHideSummary();               // back to the live plots
+#endif
                 break;
 
             case SESSION_EV_QUESTION_START:
                 digitalWrite(CAL_PIN, PIO_LOW);    // FPGA holds its baseline
                 scoreEndCal(&score);
                 scrStart  = lastScr;               // SCR events count from here
-                qScoreSum = 0; qScoreN = 0; qPeak = -1;
+                qScoreSum = 0; qScoreN = 0; qPeak = -1; qPeakDelta = -32768;
                 qHrSum    = 0; qHrN    = 0;
                 printf("# CAL END\n");
                 printf("# BASELINE hr_x10=%d hr_sd_x10=%d (%s) rmssd_x10=%d (%s) "
@@ -288,6 +292,19 @@ int main(void) {
                        qPeak, score.scrEvents,
                        (int) (score.hrBase * 10 + 0.5f),
                        qHrN ? (int) (qHrSum / qHrN * 10 + 0.5f) : 0);
+#if LIVE_SCREEN
+                {
+                    ScreenSummary sm;
+                    sm.meanScore = qScoreN ? (int) ((qScoreSum + qScoreN / 2) / qScoreN) : -1;
+                    sm.peakScore = qPeak;
+                    sm.scrEvents = (int) score.scrEvents;
+                    sm.hrBase    = score.hrOk ? (int) (score.hrBase + 0.5f) : 0;
+                    sm.hrMean    = qHrN ? (int) (qHrSum / qHrN + 0.5f) : 0;
+                    sm.haveDelta = qPeakDelta != -32768;
+                    sm.peakDelta = qPeakDelta;
+                    screenShowSummary(&sm);
+                }
+#endif
                 break;
 
             case SESSION_EV_RESET:
@@ -297,6 +314,7 @@ int main(void) {
                 printf("# RESET (press Start)\n");
 #if LIVE_SCREEN
                 screenSetScore(-1);
+                screenHideSummary();
                 screenSetGsr(0, 0);
 #endif
                 break;
@@ -417,6 +435,8 @@ int main(void) {
             prev_raw      = f.raw;
             have_prev_raw = 1;
             scoreGsr(&score, f.filtered, f.delta, f.scr_count, f.scr_amp);
+            if (sess.state == SESSION_QUESTION && f.delta > qPeakDelta)
+                qPeakDelta = f.delta;
             lastScr = f.scr_count;
             printf("G,%u,%d,%d,%d,%d,%u,%u,%u\n",
                    f.seq, f.raw, f.filtered, f.baseline, f.delta,
