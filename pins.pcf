@@ -1,0 +1,14 @@
+# Pin assignments from Jacquard FPGA Studio.
+# Edit this file, or the pin table on the Build screen: they are two views of one thing.
+# Uploading the .zip this came in restores the pins, the board and the design top.
+# jacquard-board: upduino-v3.1
+# jacquard-top: final_project
+set_io -nowarn adc_cs_n 3
+set_io -nowarn adc_din 44
+set_io -nowarn adc_dout 6
+set_io -nowarn adc_sclk 4
+set_io -nowarn led 39
+set_io -nowarn mcu_cal 21
+set_io -nowarn mcu_cs_n 20
+set_io -nowarn mcu_miso 27
+set_io -nowarn mcu_sclk 26
