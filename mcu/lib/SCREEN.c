@@ -539,7 +539,7 @@ void screenSetHR(float hr_bpm) {
 }
 
 void screenSetGsr(int16_t d, uint8_t n) {
-
+    if (phase == SCREEN_DONE) return;        // freeze numbers on the summary
     if (d != delta)    { delta = d;    deltaDirty = 1; }
     if (n != scrCount) { scrCount = n; scrDirty = 1; }
 }
