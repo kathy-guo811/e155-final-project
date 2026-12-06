@@ -533,16 +533,19 @@ void screenGsrSample(int16_t filtered) {
 ///////////////////////////////////////////////////////////////////////////////
 
 void screenSetHR(float hr_bpm) {
+    if (phase == SCREEN_DONE) return;        // freeze numbers on the summary
     int v = (hr_bpm > 0) ? (int) (hr_bpm + 0.5f) : 0;
     if (v != hr) { hr = v; hrDirty = 1; }
 }
 
 void screenSetGsr(int16_t d, uint8_t n) {
+
     if (d != delta)    { delta = d;    deltaDirty = 1; }
     if (n != scrCount) { scrCount = n; scrDirty = 1; }
 }
 
 void screenSetPhase(int p, int seconds_left) {
+    if (phase == SCREEN_DONE) return;        // freeze numbers on the summary
     if (seconds_left < 0) seconds_left = 0;
     if (p == phase && seconds_left == phaseSeconds) return;
     int wasShown = showValues();
