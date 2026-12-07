@@ -10,7 +10,7 @@
       "adc_dout": 6,
       "adc_sclk": 4,
       "led": 39,
-      "mcu_cal": 21,
+      "mcu_cal": 9,
       "mcu_cs_n": 20,
       "mcu_miso": 27,
       "mcu_sclk": 26

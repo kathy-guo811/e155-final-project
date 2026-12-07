@@ -8,7 +8,7 @@ set_io -nowarn adc_din 44
 set_io -nowarn adc_dout 6
 set_io -nowarn adc_sclk 4
 set_io -nowarn led 39
-set_io -nowarn mcu_cal 21
+set_io -nowarn mcu_cal 9
 set_io -nowarn mcu_cs_n 20
 set_io -nowarn mcu_miso 27
 set_io -nowarn mcu_sclk 26
