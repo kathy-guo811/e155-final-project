@@ -659,7 +659,7 @@ static int summaryLine(int n) {
             snprintf(v, sizeof v, "%d", sum.scrEvents);
             summaryRow(118, "SCR events", v, C_SKY);
             return 1;
-                case 3:
+        case 3:
             if (sum.hrBase > 0 && sum.hrMean > 0)
                 snprintf(v, sizeof v, "%d bpm (rest %d)", sum.hrMean, sum.hrBase);
             else strcpy(v, "--");

@@ -86,8 +86,8 @@ Bring-up tests for both MCU data paths, run together in one 10 ms loop.
 #define STATS_EVERY       100    // frames between stats lines (100 = 1 s)
 #define PATTERN_BASELINE  0b0001001000110100   // must match top_1e_link.sv
 #define CAL_PIN           PA8    // -> FPGA mcu_cal (high = calibrating)
-#define START_PIN         PA3     // Start button to GND (A0 on the Nucleo-32)
-#define RESET_PIN         PA4    // Reset button to GND (A1 on the Nucleo-32)
+#define START_PIN         PA3     // Start button to GND (A2 on the Nucleo-32)
+#define RESET_PIN         PA4    // Reset button to GND (A3 on the Nucleo-32)
 #define AUTO_START        0      // 1 = press Start once at boot (no buttons needed)
 
 #if PRINT_TO_UART
@@ -240,11 +240,14 @@ int main(void) {
     uint8_t  buf[FRAME_LEN];
     GsrFrame f;
     uint32_t frames = 0, hdr_err = 0, csum_err = 0, seq_gaps = 0;
-    uint32_t samples = 0, sample_skips = 0, pattern_err = 0;
+    uint32_t samples = 0;
     int      have_prev = 0;       // have a good previous frame (for seq)
-    int      have_prev_raw = 0;   // have a previous sample (for raw)
     uint8_t  prev_seq = 0;
+#if COUNTER_TEST
+    uint32_t sample_skips = 0, pattern_err = 0;
+    int      have_prev_raw = 0;   // have a previous sample (for raw)
     int16_t  prev_raw = 0;
+#endif
 
     while (1) {
         waitFramePeriod();       // everything below runs once every 10 ms
