@@ -433,13 +433,12 @@ int main(void) {
                 printf("PATTERN ERROR: ");
                 printBinaryFrame(buf);
             }
+            // raw should go up by exactly 1 per sample; a bigger jump means
+            // the MCU missed a sample (too slow), not a link error.
             if (have_prev_raw && f.raw != (int16_t) (prev_raw + 1)) sample_skips++;
-                prev_raw      = f.raw;
-                have_prev_raw = 1;
-            #endif
-            scoreGsr(&score, f.filtered, f.delta, f.scr_count, f.scr_amp);
             prev_raw      = f.raw;
             have_prev_raw = 1;
+#endif
             scoreGsr(&score, f.filtered, f.delta, f.scr_count, f.scr_amp);
             if (sess.state == SESSION_QUESTION && f.delta > qPeakDelta)
                 qPeakDelta = f.delta;
