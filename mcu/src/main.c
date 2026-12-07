@@ -413,7 +413,9 @@ int main(void) {
             printf("BAD FRAME (%s): ", result == FRAME_BAD_HEADER ? "header" : "checksum");
             printBinaryFrame(buf);
             have_prev = 0;        // can't trust seq/raw after a bad frame
-            have_prev_raw = 0;
+                #if COUNTER_TEST
+                    have_prev_raw = 0;
+                #endif
             continue;
         }
 
@@ -431,10 +433,11 @@ int main(void) {
                 printf("PATTERN ERROR: ");
                 printBinaryFrame(buf);
             }
-            // raw should go up by exactly 1 per sample; a bigger jump means
-            // the MCU missed a sample (too slow), not a link error.
             if (have_prev_raw && f.raw != (int16_t) (prev_raw + 1)) sample_skips++;
-#endif
+                prev_raw      = f.raw;
+                have_prev_raw = 1;
+            #endif
+            scoreGsr(&score, f.filtered, f.delta, f.scr_count, f.scr_amp);
             prev_raw      = f.raw;
             have_prev_raw = 1;
             scoreGsr(&score, f.filtered, f.delta, f.scr_count, f.scr_amp);

@@ -483,7 +483,7 @@ void screenInit(void) {
     drawText(SCR_X, VALUE_Y, scrText, F_BIG, C_DIM);
 
     // Score row: label and empty bar
-    drawText(X_LEFT, SCORE_LABEL_Y, "Stress score", F_SMALL, C_DIM);
+    drawText(X_LEFT, SCORE_LABEL_Y, "Response Score", F_SMALL, C_DIM);
     tftFillRect(BAR_X, BAR_Y, BAR_W, BAR_H, C_TRACK);
     barFill = 0;
 
