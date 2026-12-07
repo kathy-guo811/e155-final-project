@@ -86,6 +86,7 @@ Bring-up tests for both MCU data paths, run together in one 10 ms loop.
 #define STATS_EVERY       100    // frames between stats lines (100 = 1 s)
 #define PATTERN_BASELINE  0b0001001000110100   // must match top_1e_link.sv
 #define CAL_PIN           PA8    // -> FPGA mcu_cal (high = calibrating)
+#define CAL_SETTLE_TICKS  1300   // raise mcu_cal 13 s into calibration (FPGA averages the last ~16 s)
 #define START_PIN         PA3     // Start button to GND (A2 on the Nucleo-32)
 #define RESET_PIN         PA4    // Reset button to GND (A3 on the Nucleo-32)
 #define AUTO_START        0      // 1 = press Start once at boot (no buttons needed)
@@ -263,7 +264,6 @@ int main(void) {
 
         switch (sessionStep(&sess, startPress, resetPress)) {
             case SESSION_EV_CAL_START:
-                digitalWrite(CAL_PIN, PIO_HIGH);   // FPGA starts a fresh baseline
                 scoreReset(&score);
                 printf("# CAL START (sit still for 30 s)\n");
 #if LIVE_SCREEN
@@ -325,7 +325,10 @@ int main(void) {
             default:
                 break;
         }
-
+        // Let the electrodes settle for 13 s, then let the FPGA average the
+        // rest of calibration into its baseline.
+        if (sess.state == SESSION_CALIBRATE && sess.ticks == CAL_SETTLE_TICKS)
+            digitalWrite(CAL_PIN, PIO_HIGH);
         // ---------------- response score (4C) ----------------
         scoreNow = scoreTick(&score);              // -1 unless questioning
         if (sess.state == SESSION_QUESTION) {

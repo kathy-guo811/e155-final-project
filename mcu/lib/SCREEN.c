@@ -501,11 +501,23 @@ void screenInit(void) {
 // Plots
 ///////////////////////////////////////////////////////////////////////////////
 
-void screenPpgSample(float y, float env) {
-    if (sumState != SUM_NONE) return;                // summary covers the plots
-    float scale = env;
-    if (scale < PPG_MIN_SCALE) scale = PPG_MIN_SCALE;
-    tracePush(&ppgTrace, y, scale * 1.25f);         // 1.25x: room above the peaks
+void screenGsrSample(int16_t filtered) {
+    float x = (float) filtered;
+
+    if (!gsrStarted) {                 // first sample: start centered on it
+        gsrCenter  = x;
+        gsrStarted = 1;
+    }
+    gsrCenter += (x - gsrCenter) * GSR_CENTER_ALPHA;   // slow running average
+
+    float dev  = x - gsrCenter;                        // distance from center
+    float adev = dev < 0 ? -dev : dev;
+    gsrEnv *= GSR_ENV_DECAY;
+    if (adev > gsrEnv) gsrEnv = adev;
+    float scale = gsrEnv;
+    if (scale < GSR_MIN_SCALE) scale = GSR_MIN_SCALE;
+
+    if (sumState == SUM_NONE) tracePush(&gsrTrace, dev, scale * 1.25f);   // keep scaling, skip drawing
 }
 
 void screenGsrSample(int16_t filtered) {
