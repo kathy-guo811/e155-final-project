@@ -659,15 +659,18 @@ static int summaryLine(int n) {
             snprintf(v, sizeof v, "%d", sum.scrEvents);
             summaryRow(118, "SCR events", v, C_SKY);
             return 1;
-        case 3:
+                case 3:
             if (sum.hrBase > 0 && sum.hrMean > 0)
-                snprintf(v, sizeof v, "rest %d -> %d bpm", sum.hrBase, sum.hrMean);
+                snprintf(v, sizeof v, "%d bpm (rest %d)", sum.hrMean, sum.hrBase);
             else strcpy(v, "--");
-            summaryRow(146, "Heart rate", v, C_ROSE);
+            summaryRow(146, "Avg heart rate", v, C_ROSE);
             return 1;
         case 4:
-            if (sum.haveDelta) snprintf(v, sizeof v, "%+d", sum.peakDelta);
-            else strcpy(v, "--");
+            if (sum.haveDelta) {
+                int t = sum.peakDelta * 5 / 8;       // tenths of a mV (62.5 uV per code)
+                int a = t < 0 ? -t : t;
+                snprintf(v, sizeof v, "%s%d.%d mV", t < 0 ? "-" : "+", a / 10, a % 10);
+            } else strcpy(v, "--");
             summaryRow(174, "Peak GSR change", v, C_SKY);
             return 1;
         case 5:
