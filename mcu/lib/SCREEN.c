@@ -31,7 +31,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #define F_LABEL  (&FiraSans_SemiBold12pt7b)   // "GSR", "PPG", status
-#define F_SMALL  (&FiraSans_Medium11pt7b)     // metric labels, "Stress score"
+#define F_SMALL  (&FiraSans_Medium11pt7b)     // metric labels, "Response score"
 #define F_UNIT   (&FiraSans_Medium14pt7b)     // "bpm"
 #define F_SCORE  (&FiraSans_SemiBold28pt7b)   // score percent
 #define F_BIG    (&FiraSans_SemiBold36pt7b)   // metric values
@@ -500,9 +500,14 @@ void screenInit(void) {
 ///////////////////////////////////////////////////////////////////////////////
 // Plots
 ///////////////////////////////////////////////////////////////////////////////
+void screenPpgSample(float y, float env) {
+    if (sumState != SUM_NONE) return;                // summary covers the plots
+    float scale = env;
+    if (scale < PPG_MIN_SCALE) scale = PPG_MIN_SCALE;
+    tracePush(&ppgTrace, y, scale * 1.25f);         // 1.25x: room above the peaks
+}
 
 void screenGsrSample(int16_t filtered) {
-    if (sumState != SUM_NONE) return;                // summary covers the plots
     float x = (float) filtered;
 
     if (!gsrStarted) {                 // first sample: start centered on it
@@ -518,7 +523,7 @@ void screenGsrSample(int16_t filtered) {
     float scale = gsrEnv;
     if (scale < GSR_MIN_SCALE) scale = GSR_MIN_SCALE;
 
-    tracePush(&gsrTrace, dev, scale * 1.25f);
+    if (sumState == SUM_NONE) tracePush(&gsrTrace, dev, scale * 1.25f);   // keep scaling, skip drawing
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -538,7 +543,6 @@ void screenSetGsr(int16_t d, uint8_t n) {
 }
 
 void screenSetPhase(int p, int seconds_left) {
-    if (phase == SCREEN_DONE) return;        // freeze numbers on the summary
     if (seconds_left < 0) seconds_left = 0;
     if (p == phase && seconds_left == phaseSeconds) return;
     int wasShown = showValues();
