@@ -34,7 +34,7 @@ module tb_final_project;
         return u_adc.samples[k];
     endfunction
 
-    logic signed [18:0] acc;      // IIR model, K = 3 (same as gsr_filter)
+    logic signed [20:0] acc;      // IIR model, K = 5 (same as gsr_filter)
 
     // ---------------- frame checker ----------------
     int errors = 0, samples = 0, frames = 0, led_on = 0;
@@ -68,8 +68,8 @@ module tb_final_project;
         if (status[0]) begin
             if (raw !== exp_raw(samples))
                 err($sformatf("sample %0d raw=%0d expected %0d", samples, raw, exp_raw(samples)));
-            acc   = (samples == 0) ? (exp_raw(0) <<< 3) : acc + exp_raw(samples) - (acc >>> 3);
-            exp_f = acc >>> 3;
+            acc   = (samples == 0) ? (exp_raw(0) <<< 5) : acc + exp_raw(samples) - (acc >>> 5);
+            exp_f = acc >>> 5;
             if (filt !== exp_f)
                 err($sformatf("sample %0d filtered=%0d expected %0d", samples, filt, exp_f));
             if (samples == CAL_END + 5) base_after_cal = base;
