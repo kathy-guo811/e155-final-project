@@ -509,7 +509,6 @@ void screenPpgSample(float y, float env) {
 
 void screenGsrSample(int16_t filtered) {
     float x = (float) filtered;
-
     if (!gsrStarted) {                 // first sample: start centered on it
         gsrCenter  = x;
         gsrStarted = 1;
