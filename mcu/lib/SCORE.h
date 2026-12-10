@@ -2,26 +2,16 @@
 // Kathy Guo
 // 12/5/2026
 //
-// Physiological response score (task 4C): 0-100, how far the person has moved
+// Physiological response score: 0-100, how far the person has moved
 // from their own resting baseline.
-//
-// Calibration records the resting HR (mean and SD), RMSSD, and the spread of
-// the filtered GSR. While questioning, four parts (each 0-1) are combined with
-// weights: HR rise, HRV drop, GSR level, and recent SCRs. Only increases count.
-// A part with no data (no finger, no FPGA frames) is left out and the other
-// weights are rescaled. The result is smoothed over about 1 s.
-//
-// The constants are starting points to tune on recorded sessions (Phase 5).
-// No hardware access, so it builds on a laptop.
+
 
 #ifndef SCORE_H
 #define SCORE_H
 
 #include <stdint.h>
 
-///////////////////////////////////////////////////////////////////////////////
-// Constants
-///////////////////////////////////////////////////////////////////////////////
+// Constants for the scoring algorithm
 
 // Weights (need not add to 1; they are rescaled over the parts available)
 #define SCORE_W_HR          0.25f
@@ -53,9 +43,7 @@
 
 #define SCORE_SMOOTH        0.01f    // per 10 ms pass (1 s time constant)
 
-///////////////////////////////////////////////////////////////////////////////
 // Types
-///////////////////////////////////////////////////////////////////////////////
 
 typedef struct {
     int      live;            // 0 = calibrating, 1 = questioning
@@ -87,9 +75,7 @@ typedef struct {
     uint32_t scrEvents;                    // SCRs since questioning began
 } Score;
 
-///////////////////////////////////////////////////////////////////////////////
-// Function prototypes
-///////////////////////////////////////////////////////////////////////////////
+// Functions
 
 /* Clears everything and starts collecting calibration data. Call when
  * calibration starts and on Reset. */

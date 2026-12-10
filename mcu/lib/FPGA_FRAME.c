@@ -1,7 +1,7 @@
 // FPGA_FRAME.c
 // Kathy Guo
 // 11/16/2026
-//
+
 // MCU side of the FPGA to MCU link (task 1E). See FPGA_FRAME.h.
 
 #include "FPGA_FRAME.h"

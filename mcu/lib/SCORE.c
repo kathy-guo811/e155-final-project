@@ -1,7 +1,6 @@
 // SCORE.c
 // Kathy Guo
 // 12/5/2026
-//
 // Physiological response score (task 4C). See SCORE.h.
 
 #include <math.h>

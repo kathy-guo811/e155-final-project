@@ -1,8 +1,9 @@
-// File: main.h
-// Authors: Ishita Raje, Kathy Guo
-// Date: 11/16/2026
-// Main Header: Contains general defines and selected portions of CMSIS files
+//main.h
+//Ishita Raje, Kathy Guo
+//11/16/2026
+//Contains general defines and selected portions of CMSIS files
 
+#ifndef MAIN_H
 #define MAIN_H
 
 #include "STM32L432KC.h"
