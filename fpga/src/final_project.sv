@@ -24,7 +24,7 @@ module final_project #(
 
     output logic led           // on during an SCR
 );
-    // ---------------- clock and power-on reset ----------------
+    // clock and power-on reset
     logic clk;
     HSOSC #(.CLKHF_DIV("0b10")) hf_osc (       // 48 MHz / 4 = 12 MHz
         .CLKHFPU(1'b1), .CLKHFEN(1'b1), .CLKHF(clk)
@@ -42,7 +42,7 @@ module final_project #(
         if (!rst_n) cal_s <= 2'b00;
         else        cal_s <= {cal_s[0], mcu_cal};
 
-    // ---------------- 1A: sample the ADC at 32 Hz ----------------
+    // 1A: sample the ADC at 32 Hz
     logic        tick, data_valid;
     logic [15:0] adc_data;
 
@@ -62,7 +62,7 @@ module final_project #(
         else if (adc_valid) first_done <= 1'b1;
     assign data_valid = adc_valid & first_done;
 
-    // ---------------- 1B: store raw samples in block RAM ----------------
+    // 1B: store raw samples in block RAM
     logic [9:0]         wptr, newest_addr;
     logic [15:0]        buf_newest;
     logic signed [15:0] raw;
@@ -76,7 +76,7 @@ module final_project #(
         .rdata(buf_newest), .wptr
     );
 
-    // ---------------- 1C: filter ----------------
+    // 1C: filter
     logic               filt_valid;
     logic signed [15:0] filtered;
 
@@ -86,7 +86,7 @@ module final_project #(
         .out_valid(filt_valid), .y(filtered)
     );
 
-    // ---------------- 1D: baseline, delta, SCR ----------------
+    // 1D: baseline, delta, SCR
     logic signed [15:0] baseline, delta;
     logic               scr_active;
     logic        [7:0]  scr_count;
@@ -99,7 +99,7 @@ module final_project #(
         .baseline, .delta, .scr_active, .scr_count, .scr_amp
     );
 
-    // ---------------- 1E: frame to the MCU ----------------
+    // 1E: frame to the MCU
     // wait 3 clocks after data_valid so every block has settled, then send them together
     logic [2:0] dv_d;
     always_ff @(posedge clk or negedge rst_n)
