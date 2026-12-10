@@ -38,7 +38,9 @@ Bring-up tests for both MCU data paths, run together in one 10 ms loop.
     questioner knows when to ask; question 1 is a warm-up. Prints
       # Q,N        when question N starts
       # RESULT Q1=+22% Q2=+6% ... biggest=Q4    at the end
-    and the screen shows one bar per question (GSR response in percent).
+      # AVERAGES hr_change=+6 gsr_delta_avg=+250
+    and the screen shows one bar per question (GSR response in percent), with
+    the HR and GSR columns switched to those two averages.
     Reset from any state goes back to IDLE and clears the baselines.
     AUTO_START = 1 presses Start once at boot (bench testing without buttons).
     CAL_PIN drives the FPGA's mcu_cal input: high only during CALIBRATE
@@ -241,6 +243,8 @@ int main(void) {
     uint32_t qScoreSum  = 0, qScoreN = 0;
     int      qPeak      = -1;
     float    qHrSum     = 0;
+    int32_t  qGsrSum    = 0;      // sum of GSR delta while questioning
+    uint32_t qGsrN      = 0;      //   (2 min x 32 Hz x 32767 fits in 32 bits)
     uint32_t qHrN       = 0;
     printf("# READY (press Start)\n");
 
@@ -285,6 +289,7 @@ int main(void) {
                 scrStart  = lastScr;               // SCR events count from here
                 qScoreSum = 0; qScoreN = 0; qPeak = -1;
                 qHrSum    = 0; qHrN    = 0;
+                qGsrSum   = 0; qGsrN   = 0;
                 printf("# CAL END\n");
                 printf("# BASELINE hr_x10=%d hr_sd_x10=%d (%s) rmssd_x10=%d (%s) "
                        "gsr_sd=%d gsr_range=%d (%s)\n",
@@ -324,13 +329,35 @@ int main(void) {
                 if      (big >= 1)              printf(" biggest=Q%d\n", big + 1);
                 else if (big == RESP_TOO_CLOSE) printf(" biggest=too_close\n");
                 else                            printf(" biggest=none\n");
+
+                // averages over the whole questioning period
+                int haveHr   = qHrN > 0 && score.hrOk;
+                int hrChange = 0;
+                if (haveHr) {                        // round to nearest, either sign
+                    float d  = qHrSum / qHrN - score.hrBase;
+                    hrChange = (int) (d >= 0 ? d + 0.5f : d - 0.5f);
+                }
+                int haveGsr  = qGsrN > 0;
+                int gsrAvg   = 0;
+                if (haveGsr) {                       // round to nearest, either sign
+                    int32_t n = (int32_t) qGsrN;
+                    gsrAvg = (int) ((qGsrSum >= 0 ? qGsrSum + n / 2 : qGsrSum - n / 2) / n);
+                }
+                if (haveHr) printf("# AVERAGES hr_change=%+d", hrChange);
+                else        printf("# AVERAGES hr_change=--");
+                if (haveGsr) printf(" gsr_delta_avg=%+d\n", gsrAvg);
+                else         printf(" gsr_delta_avg=--\n");
 #if LIVE_SCREEN
                 ScreenSummary sm;
                 for (int i = 0; i < SCREEN_NUM_Q; i++) {
                     sm.valid[i] = respPercent(&resp, i, &sm.pct[i]);
                     if (!sm.valid[i]) sm.pct[i] = 0;
                 }
-                sm.biggest = big;
+                sm.biggest  = big;
+                sm.haveHr   = haveHr;
+                sm.hrChange = hrChange;
+                sm.haveGsr  = haveGsr;
+                sm.gsrAvg   = gsrAvg;
                 screenShowSummary(&sm);
 #endif
                 break;
@@ -475,8 +502,11 @@ int main(void) {
 #endif
             scoreGsr(&score, f.filtered, f.delta, f.scr_count, f.scr_amp);
             lastFiltered = f.filtered;
-            if (sess.state == SESSION_QUESTION)
+            if (sess.state == SESSION_QUESTION) {
                 respSample(&resp, f.filtered, sess.ticks % SESSION_SLOT_TICKS);
+                qGsrSum += f.delta;
+                qGsrN++;
+            }
             lastScr = f.scr_count;
             printf("G,%u,%d,%d,%d,%d,%u,%u,%u\n",
                    f.seq, f.raw, f.filtered, f.baseline, f.delta,
