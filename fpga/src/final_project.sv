@@ -1,21 +1,14 @@
-// final_project.sv — FPGA top level: the full GSR path (1A–1E).
+// final_project.sv
+// Ishita Raje and Kathy Guo
+// E155 MicroPs Final Project, Fall 2026
 //
-//   HSOSC 12 MHz
-//   tick_gen (32 Hz) → ads1118_spi ──data──┬→ gsr_buffer (BRAM, 1024 samples)
-//                       ↕ ADC SPI          └→ gsr_filter → gsr_features (1D)
-//                                                              │
-//   STM32 SPI ↔ gsr_frame ← raw (newest sample read back from BRAM),
-//                           filtered, baseline, delta, SCR fields
-//
-// Calibration: the MCU drives mcu_cal high for the 30 s calibration window
-// (session state machine, 4B). While it is high, gsr_features averages the
-// filtered signal into the baseline and the SCR detector is off.
-//
-// Clock: internal 48 MHz HSOSC / 4 = 12 MHz. Reset: internal power-on reset.
+// FPGA top level for the GSR path: ADC at 32 Hz -> BRAM buffer + filter -> features -> SPI frame to the STM32.
+// While mcu_cal is high (30 s calibration), the baseline is averaged and SCR detection is off.
+// Clock: 48 MHz HSOSC / 4 = 12 MHz. Reset: internal power-on reset.
 module final_project #(
     parameter int                 TICK_PERIOD = 375_000,  // 12 MHz / 375,000 = 32 Hz
     parameter int                 CAL_SHIFT   = 9,        // baseline = average of 512 samples
-        parameter logic signed [15:0] SLOPE_TH    = 16'sd40   // was 8; tune on recordings
+    parameter logic signed [15:0] SLOPE_TH    = 16'sd40   // tune on recordings
 ) (
     // ADS1118 (FPGA is SPI master, mode 1)
     output logic adc_cs_n,
@@ -27,9 +20,9 @@ module final_project #(
     input  logic mcu_sclk,     // STM32 PA5
     input  logic mcu_cs_n,     // STM32 PA11
     output logic mcu_miso,     // STM32 PA6
-    input  logic mcu_cal,      // STM32 GPIO: high during calibration
+    input  logic mcu_cal,      // STM32 GPIO, high during calibration
 
-    output logic led           // on while an SCR is in progress
+    output logic led           // on during an SCR
 );
     // ---------------- clock and power-on reset ----------------
     logic clk;
@@ -37,13 +30,13 @@ module final_project #(
         .CLKHFPU(1'b1), .CLKHFEN(1'b1), .CLKHF(clk)
     );
 
-    logic [3:0] por_cnt = 4'b0000;             // FFs start at 0 after configuration
+    logic [3:0] por_cnt = 4'b0000;             // starts at 0 after configuration
     logic       rst_n;
     always_ff @(posedge clk)
         if (por_cnt != 4'b1111) por_cnt <= por_cnt + 4'b0001;
     assign rst_n = (por_cnt == 4'b1111);
 
-    // mcu_cal comes from the STM32's clock domain: synchronize it
+    // synchronize mcu_cal into the clk domain
     logic [1:0] cal_s;
     always_ff @(posedge clk or negedge rst_n)
         if (!rst_n) cal_s <= 2'b00;
@@ -63,10 +56,7 @@ module final_project #(
         .data(adc_data), .data_valid(adc_valid), .busy()
     );
 
-    // Drop the very first ADC reading. Because each read returns the PREVIOUS
-    // conversion, the first read after power-up is always 0. Letting it
-    // through starts the filter at 0, and its climb to the real level looks
-    // like a huge SCR.
+    // drop the first reading: it's always 0 and would look like a huge SCR
     always_ff @(posedge clk or negedge rst_n)
         if (!rst_n)         first_done <= 1'b0;
         else if (adc_valid) first_done <= 1'b1;
@@ -76,7 +66,7 @@ module final_project #(
     logic [9:0]         wptr, newest_addr;
     logic [15:0]        buf_newest;
     logic signed [15:0] raw;
-    assign newest_addr = wptr - 10'd1;          // newest sample is at wptr - 1
+    assign newest_addr = wptr - 10'd1;          // newest sample
     assign raw         = buf_newest;
 
     gsr_buffer #(.AW(10)) u_buf (
@@ -90,7 +80,7 @@ module final_project #(
     logic               filt_valid;
     logic signed [15:0] filtered;
 
-    gsr_filter #(.K(5)) u_filt (        // was K(3): 1 s smoothing instead of 0.25 s
+    gsr_filter #(.K(5)) u_filt (        // ~1 s smoothing
         .clk, .rst_n,
         .in_valid(data_valid), .x(adc_data),
         .out_valid(filt_valid), .y(filtered)
@@ -110,9 +100,7 @@ module final_project #(
     );
 
     // ---------------- 1E: frame to the MCU ----------------
-    // After data_valid, every block needs at most 2 clocks to settle:
-    //   buffer read-back, filter (1 clock), features (1 more clock).
-    // Wait 3 clocks, then hand the whole set to gsr_frame at once.
+    // wait 3 clocks after data_valid so every block has settled, then send them together
     logic [2:0] dv_d;
     always_ff @(posedge clk or negedge rst_n)
         if (!rst_n) dv_d <= 3'b000;
@@ -127,5 +115,5 @@ module final_project #(
         .sclk(mcu_sclk), .cs_n(mcu_cs_n), .miso(mcu_miso)
     );
 
-    assign led = ~scr_active;   // UPduino RGB LED is active-low
+    assign led = ~scr_active;   // LED is active-low
 endmodule
