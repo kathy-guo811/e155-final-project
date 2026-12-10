@@ -1,7 +1,8 @@
 // SCREEN.h
 // Ishita Raje
 // iraje@hmc.edu
-// 11/29/2026 (new layout and fonts 12/2/2026, session phases 12/5/2026)
+// 11/29/2026 (new layout and fonts 12/2/2026, session phases 12/5/2026,
+//             question number and results bars 12/8/2026)
 //
 // The polygraph screen (task 3B) on the 480x320 TFT.
 //
@@ -59,6 +60,10 @@ void screenSetPhase(int phase, int seconds_left);
 /* Older shortcut: seconds_left > 0 is CAL with that countdown, 0 is LIVE. */
 void screenSetCalibrating(int seconds_left);
 
+/* Question number while questioning (status shows "Question 3 · 12 s"),
+ * 0 for none (status shows "Live"). Safe to call every loop pass. */
+void screenSetQuestion(int q);
+
 /* Stress score 0..100 for the bar (task 4C). Until this is called with a
  * value >= 0, the score shows "--". A negative value goes back to "--". */
 void screenSetScore(int percent);
@@ -67,17 +72,28 @@ void screenSetScore(int percent);
  * changed item per call. */
 void screenUpdate(uint32_t loops);
 
-// End-of-session summary (shown over the two plots when the session is Done)
+// End-of-session results (shown over the two plots when the session is Done):
+// one bar per question, GSR response as a percent of where it started.
+// Question 1 is the warm-up: drawn dim and never picked as the biggest.
+#define SCREEN_NUM_Q  6         // must match SESSION_NUM_Q
+
 typedef struct {
-    int meanScore, peakScore;   // response score 0..100, -1 = none
-    int scrEvents;              // SCRs during questioning
-    int hrBase, hrMean;         // bpm at baseline / during questioning, 0 = none
-    int peakDelta;              // biggest GSR change (codes)
-    int haveDelta;              // 0 = no GSR data, show "--"
+    int pct[SCREEN_NUM_Q];      // response of each question, percent (can be < 0)
+    int valid[SCREEN_NUM_Q];    // 0 = no data: no bar, "--"
+    int biggest;                // question index 1..5 with the biggest response,
+                                // -1 = too close to call, -2 = no response
+                                // (same values as respBiggest in SESSION.h)
+    // Averages over the whole questioning period, shown in the HR and GSR
+    // columns while the results are up (labels become "Avg HR change" and
+    // "Avg GSR Δ"; the live values come back on Start or Reset)
+    int hrChange, haveHr;       // avg HR while questioning - resting HR (bpm)
+    int gsrAvg,   haveGsr;      // avg GSR delta while questioning (codes)
 } ScreenSummary;
 
-/* Covers the plot area with the summary. Drawn a few rows per screenUpdate
- * call so no single loop pass takes long; the plots pause while it shows. */
+/* Covers the plot area with the results. Drawn in small steps from
+ * screenUpdate so no single loop pass takes long; the plots pause while it
+ * shows. Bars are scaled so the biggest change reaches the edge of the bar
+ * area; a drop is drawn below the zero line. */
 void screenShowSummary(const ScreenSummary *s);
 
 /* Clears the summary and restarts both plots. Does nothing if none is shown.

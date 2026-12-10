@@ -3,7 +3,8 @@ File: main.c
 Authors: Ishita Raje (MAX30102 test), Kathy Guo (FPGA link test, 1E)
 Date: 11/16/2026 (calibration pin added 11/28/2026,
       UART output and PPG beat detection 2A/2B added 11/29/2026,
-      session state machine 4B and response score 4C added 12/5/2026)
+      session state machine 4B and response score 4C added 12/5/2026,
+      2 min questioning in 6 question slots and results bars added 12/8/2026)
 
 Bring-up tests for both MCU data paths, run together in one 10 ms loop.
 
@@ -32,7 +33,14 @@ Bring-up tests for both MCU data paths, run together in one 10 ms loop.
     1E passes when hdr_err, csum_err, seq_gaps and pattern_err stay 0 for 5 min.
 
   Session (4B, SESSION.c): two active-low buttons with internal pull-ups.
-    IDLE --Start--> CALIBRATE 30 s --> QUESTION 1 min --> DONE --Start--> ...
+    IDLE --Start--> CALIBRATE 30 s --> QUESTION 2 min --> DONE --Start--> ...
+    QUESTION is 6 slots of 20 s. The status shows "Question N · s" so the
+    questioner knows when to ask; question 1 is a warm-up. Prints
+      # Q,N        when question N starts
+      # RESULT Q1=+22% Q2=+6% ... biggest=Q4    at the end
+      # AVERAGES hr_change=+6 gsr_delta_avg=+250
+    and the screen shows one bar per question (GSR response in percent), with
+    the HR and GSR columns switched to those two averages.
     Reset from any state goes back to IDLE and clears the baselines.
     AUTO_START = 1 presses Start once at boot (bench testing without buttons).
     CAL_PIN drives the FPGA's mcu_cal input: high only during CALIBRATE
@@ -216,23 +224,27 @@ int main(void) {
     buttonPinInit(START_PIN);
     buttonPinInit(RESET_PIN);
 
-    Session  sess;
-    Button   startBtn, resetBtn;
-    Score    score;
+    Session   sess;
+    Button    startBtn, resetBtn;
+    Score     score;
+    Responses resp;
     sessionInit(&sess);
     buttonInit(&startBtn);
     buttonInit(&resetBtn);
     scoreReset(&score);
+    respReset(&resp);
 
     uint32_t loops      = 0;      // loop passes since power-up (one every 10 ms)
     uint8_t  lastScr    = 0;      // FPGA scr_count in the latest frame
     uint8_t  scrStart   = 0;      // FPGA scr_count when questioning began
     int      scoreNow   = -1;
+    int16_t  lastFiltered = 0;    // latest filtered GSR, 0 = none yet
     // questioning summary
     uint32_t qScoreSum  = 0, qScoreN = 0;
     int      qPeak      = -1;
-    int      qPeakDelta = -32768;   // biggest GSR change while questioning
     float    qHrSum     = 0;
+    int32_t  qGsrSum    = 0;      // sum of GSR delta while questioning
+    uint32_t qGsrN      = 0;      //   (2 min x 32 Hz x 32767 fits in 32 bits)
     uint32_t qHrN       = 0;
     printf("# READY (press Start)\n");
 
@@ -275,8 +287,9 @@ int main(void) {
                 digitalWrite(CAL_PIN, PIO_LOW);    // FPGA holds its baseline
                 scoreEndCal(&score);
                 scrStart  = lastScr;               // SCR events count from here
-                qScoreSum = 0; qScoreN = 0; qPeak = -1; qPeakDelta = -32768;
+                qScoreSum = 0; qScoreN = 0; qPeak = -1;
                 qHrSum    = 0; qHrN    = 0;
+                qGsrSum   = 0; qGsrN   = 0;
                 printf("# CAL END\n");
                 printf("# BASELINE hr_x10=%d hr_sd_x10=%d (%s) rmssd_x10=%d (%s) "
                        "gsr_sd=%d gsr_range=%d (%s)\n",
@@ -285,30 +298,70 @@ int main(void) {
                        (int) (score.rmBase * 10 + 0.5f), score.rmOk ? "ok" : "too few",
                        (int) (score.gsrSd + 0.5f), (int) (score.gsrRange + 0.5f),
                        score.gsrOk ? "ok" : "no GSR");
-                printf("# QUESTION START (1 min)\n");
+                printf("# QUESTION START (2 min)\n");
+                respReset(&resp);
+                respStart(&resp, 0, lastFiltered);   // question 1 (warm-up)
+                printf("# Q,1\n");
                 break;
 
-            case SESSION_EV_DONE:
+            case SESSION_EV_NEXT_QUESTION: {
+                int q = sessionQuestion(&sess);      // 2..6
+                respStart(&resp, q - 1, lastFiltered);
+                printf("# Q,%d\n", q);
+                break;
+            }
+
+            case SESSION_EV_DONE: {
                 printf("# SESSION DONE mean_score=%d peak_score=%d scr_events=%lu "
                        "hr_base_x10=%d hr_mean_x10=%d\n",
                        qScoreN ? (int) ((qScoreSum + qScoreN / 2) / qScoreN) : -1,
                        qPeak, score.scrEvents,
                        (int) (score.hrBase * 10 + 0.5f),
                        qHrN ? (int) (qHrSum / qHrN * 10 + 0.5f) : 0);
-#if LIVE_SCREEN
-                {
-                    ScreenSummary sm;
-                    sm.meanScore = qScoreN ? (int) ((qScoreSum + qScoreN / 2) / qScoreN) : -1;
-                    sm.peakScore = qPeak;
-                    sm.scrEvents = (int) score.scrEvents;
-                    sm.hrBase    = score.hrOk ? (int) (score.hrBase + 0.5f) : 0;
-                    sm.hrMean    = qHrN ? (int) (qHrSum / qHrN + 0.5f) : 0;
-                    sm.haveDelta = qPeakDelta != -32768;
-                    sm.peakDelta = qPeakDelta;
-                    screenShowSummary(&sm);
+
+                int big = respBiggest(&resp);
+                printf("# RESULT");
+                for (int i = 0; i < SESSION_NUM_Q; i++) {
+                    int p;
+                    if (respPercent(&resp, i, &p)) printf(" Q%d=%+d%%", i + 1, p);
+                    else                           printf(" Q%d=--", i + 1);
                 }
+                if      (big >= 1)              printf(" biggest=Q%d\n", big + 1);
+                else if (big == RESP_TOO_CLOSE) printf(" biggest=too_close\n");
+                else                            printf(" biggest=none\n");
+
+                // averages over the whole questioning period
+                int haveHr   = qHrN > 0 && score.hrOk;
+                int hrChange = 0;
+                if (haveHr) {                        // round to nearest, either sign
+                    float d  = qHrSum / qHrN - score.hrBase;
+                    hrChange = (int) (d >= 0 ? d + 0.5f : d - 0.5f);
+                }
+                int haveGsr  = qGsrN > 0;
+                int gsrAvg   = 0;
+                if (haveGsr) {                       // round to nearest, either sign
+                    int32_t n = (int32_t) qGsrN;
+                    gsrAvg = (int) ((qGsrSum >= 0 ? qGsrSum + n / 2 : qGsrSum - n / 2) / n);
+                }
+                if (haveHr) printf("# AVERAGES hr_change=%+d", hrChange);
+                else        printf("# AVERAGES hr_change=--");
+                if (haveGsr) printf(" gsr_delta_avg=%+d\n", gsrAvg);
+                else         printf(" gsr_delta_avg=--\n");
+#if LIVE_SCREEN
+                ScreenSummary sm;
+                for (int i = 0; i < SCREEN_NUM_Q; i++) {
+                    sm.valid[i] = respPercent(&resp, i, &sm.pct[i]);
+                    if (!sm.valid[i]) sm.pct[i] = 0;
+                }
+                sm.biggest  = big;
+                sm.haveHr   = haveHr;
+                sm.hrChange = hrChange;
+                sm.haveGsr  = haveGsr;
+                sm.gsrAvg   = gsrAvg;
+                screenShowSummary(&sm);
 #endif
                 break;
+            }
 
             case SESSION_EV_RESET:
                 digitalWrite(CAL_PIN, PIO_LOW);
@@ -346,7 +399,12 @@ int main(void) {
         }
 
 #if LIVE_SCREEN
-        screenSetPhase(screenPhase(sess.state), sessionSecondsLeft(&sess));
+        // while questioning, count down the current question's 20 s instead
+        // of the whole 2 min, so the questioner knows when the next one comes
+        screenSetPhase(screenPhase(sess.state),
+                       sess.state == SESSION_QUESTION ? sessionSlotSecondsLeft(&sess)
+                                                      : sessionSecondsLeft(&sess));
+        screenSetQuestion(sessionQuestion(&sess));
         if (sess.state == SESSION_QUESTION) screenSetScore(scoreNow);   // frozen when DONE
 
         // redraw at most one changed item (HR, delta, SCR count, status, score)
@@ -443,8 +501,12 @@ int main(void) {
             have_prev_raw = 1;
 #endif
             scoreGsr(&score, f.filtered, f.delta, f.scr_count, f.scr_amp);
-            if (sess.state == SESSION_QUESTION && f.delta > qPeakDelta)
-                qPeakDelta = f.delta;
+            lastFiltered = f.filtered;
+            if (sess.state == SESSION_QUESTION) {
+                respSample(&resp, f.filtered, sess.ticks % SESSION_SLOT_TICKS);
+                qGsrSum += f.delta;
+                qGsrN++;
+            }
             lastScr = f.scr_count;
             printf("G,%u,%d,%d,%d,%d,%u,%u,%u\n",
                    f.seq, f.raw, f.filtered, f.baseline, f.delta,
