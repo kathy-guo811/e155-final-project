@@ -1,10 +1,9 @@
-// ads1118_model.sv — behavioral ADS1118 for simulation only.
+// ads1118_model.sv
+// Ishita Raje and Kathy Guo
+// E155 MicroPs Final Project, Fall 2026
 //
-// - Shifts DOUT on SCLK rising edges, captures DIN on falling edges (mode 1).
-// - Returns the conversion from the PREVIOUS transaction (like the real part).
-// - The signal is a slow ramp plus an SCR-shaped bump (fast rise, slow decay)
-//   so later stages (filter, baseline, SCR detector) can reuse this model.
-// - Checks every config word it receives against EXPECT_CFG.
+// Behavioral ADS1118 for simulation: SPI mode 1, returns the previous conversion, and checks each config word against EXPECT_CFG.
+// Test signal: ~1.0 V baseline with slow drift plus an SCR bump at sample 100, so later stages can reuse it.
 `timescale 1ns/1ps
 module ads1118_model #(
     parameter logic [15:0] EXPECT_CFG = 16'b1100010101101011,
@@ -21,8 +20,7 @@ module ads1118_model #(
     integer             n_txn, n_bits, cfg_errors;
     bit                 in_txn = 0;
 
-    // Build the test signal: ~1.0 V baseline (8000 codes) with a slow drift,
-    // plus an SCR bump starting at sample 100: ~1.5 s rise, ~4 s decay at 32 Hz.
+    // test signal: 8000 codes + drift, bump with ~1.5 s rise and ~4 s decay at 32 Hz
     initial begin : build
         integer i;
         real t, bump;
@@ -34,32 +32,32 @@ module ads1118_model #(
             end
             samples[i] = $rtoi(8000.0 + 2.0 * i + bump);
         end
-        conv_result = 16'h0000;  // power-up: first read returns 0
+        conv_result = 16'h0000;  // first read returns 0
         n_txn       = 0;
         cfg_errors  = 0;
-        dout        = 1'b1;      // DOUT/DRDY high (pulled up) while idle
+        dout        = 1'b1;      // pulled high while idle
     end
 
-    // CS falls: load the previous conversion into the output shifter.
+    // CS falls: load the previous conversion
     always @(negedge cs_n) begin
         shift_out = conv_result;
         n_bits    = 0;
         in_txn    = 1;
     end
 
-    // Rising edge: present the next bit (MSB first).
+    // rising edge: next bit out, MSB first
     always @(posedge sclk) if (!cs_n) begin
         dout      <= #20 shift_out[15];   // small clock-to-out delay
         shift_out =  {shift_out[14:0], 1'b0};
     end
 
-    // Falling edge: capture DIN.
+    // falling edge: capture DIN
     always @(negedge sclk) if (!cs_n) begin
         shift_in = {shift_in[14:0], din};
         n_bits   = n_bits + 1;
     end
 
-    // CS rises: check the config, "start" a conversion for next time.
+    // CS rises: check the config and start the next conversion
     always @(posedge cs_n) if (in_txn) begin   // ignore the X->1 edge at reset
         in_txn = 0;
         if (n_bits != 16) $display("[%0t] MODEL: expected 16 SCLKs, got %0d", $time, n_bits);

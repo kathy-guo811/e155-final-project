@@ -1,6 +1,9 @@
-// tb_ads1118.sv — tick_gen + ads1118_spi against the behavioral model.
-// Checks: config word, bit order, captured data (with the 1-sample latency),
-// and that SCLK never exceeds 4 MHz.
+// tb_ads1118.sv
+// Ishita Raje and Kathy Guo
+// E155 MicroPs Final Project, Fall 2026
+//
+// Tests tick_gen + ads1118_spi against ads1118_model: config word, bit order, data (with the 1-sample delay), and SCLK under 4 MHz.
+// Writes the captured codes to captured.csv.
 `timescale 1ns/1ps
 module tb_ads1118;
     localparam int NTXN = 200;
@@ -11,7 +14,7 @@ module tb_ads1118;
     logic tick, cs_n, sclk, mosi, miso, data_valid, busy;
     logic [15:0] data;
 
-    // Shorten the tick period in sim (real hardware: 375_000).
+    // shortened tick for sim (hardware: 375_000)
     tick_gen #(.PERIOD(400)) u_tick (.clk, .rst_n, .tick);
 
     ads1118_spi u_spi (
@@ -30,7 +33,7 @@ module tb_ads1118;
         last_rise = $realtime;
     end
 
-    // Data check: read k returns sample[k-1]; read 0 returns 0.
+    // data check: read k returns sample[k-1], read 0 returns 0
     integer k = 0, errors = 0;
     logic [15:0] expected;
     integer f;

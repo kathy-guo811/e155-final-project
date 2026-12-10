@@ -1,12 +1,13 @@
-// tb_gsr_filter.sv — feeds Python-generated noisy samples into gsr_filter
-// and checks every output against the Python reference, bit for bit.
+// tb_gsr_filter.sv
+// Ishita Raje and Kathy Guo
+// E155 MicroPs Final Project, Fall 2026
 //
-// Generate the vectors first (from this folder):
-//   python3 ../../scripts/gen_filter_vectors.py .
+// Tests gsr_filter against Python-generated noisy samples, checking every output bit for bit.
+// Generate the vectors first (from this folder): python3 ../../scripts/gen_filter_vectors.py .
 `timescale 1ns/1ps
 module tb_gsr_filter;
     localparam int N   = 1024;   // must match N in gen_filter_vectors.py
-    localparam int GAP = 10;     // clk cycles between samples (real hw: 375,000)
+    localparam int GAP = 10;     // clk cycles between samples (hardware: 375,000)
 
     logic clk = 0, rst_n = 0;
     always #41.667 clk = ~clk;   // 12 MHz
@@ -21,7 +22,7 @@ module tb_gsr_filter;
 
     integer n_out = 0, errors = 0;
 
-    // Check each output as it comes out
+    // check each output as it comes out
     always @(posedge clk) if (out_valid) begin
         if (y !== $signed(vexp[n_out])) begin
             if (errors < 10)
@@ -45,7 +46,7 @@ module tb_gsr_filter;
         repeat (5) @(posedge clk);
         rst_n = 1;
 
-        // Drive one sample every GAP cycles, like data_valid from ads1118_spi
+        // one sample every GAP cycles, like data_valid from ads1118_spi
         for (int i = 0; i < N; i++) begin
             @(posedge clk);
             x        <= vin[i];

@@ -1,16 +1,10 @@
-// tb_gsr_frame.sv — checks gsr_frame + spi_slave_tx against a fake STM32.
+// tb_gsr_frame.sv
+// Ishita Raje and Kathy Guo
+// E155 MicroPs Final Project, Fall 2026
 //
-// For every frame the fake MCU receives, checks:
-//   - header is 8'b1010_0101
-//   - checksum (XOR of bytes 0–14) is correct
-//   - seq goes up by exactly 1 each frame
-//   - every field equals what the testbench fed in before that frame started
-//   - new_sample is 1 only if a sample arrived since the previous frame
-// Also forces one sample to land on the exact clock cycle a frame is latched,
-// to check the frame stays consistent.
-//
-// Timing is scaled down 50x for a fast sim:
-//   frames every 200 us (real: 10 ms), samples every 625 us (real: 31.25 ms).
+// Tests gsr_frame + spi_slave_tx against a fake STM32: header, checksum, seq, every field, and new_sample on each frame.
+// Also forces one sample onto the exact cycle a frame is latched to check the frame stays consistent.
+// Timing scaled down 50x: frames every 200 us, samples every 625 us.
 `timescale 1ns/1ps
 module tb_gsr_frame;
     localparam int  NFRAMES          = 60;
@@ -41,7 +35,7 @@ module tb_gsr_frame;
 
     stm32_spi_master_model u_mcu (.cs_n, .sclk, .miso, .rx, .n_frames);
 
-    // ---------------- drive samples ----------------
+    // drive samples
     task automatic send_sample();
         @(posedge clk);
         raw          <= $random;
@@ -56,8 +50,7 @@ module tb_gsr_frame;
         sample_valid <= 1'b0;
     endtask
 
-    // Periodic samples, with a little jitter so they land at varied
-    // points relative to the frames (before, during, between).
+    // periodic samples with jitter so they land at different points relative to frames
     initial begin
         wait (rst_n);
         forever begin
@@ -66,9 +59,7 @@ module tb_gsr_frame;
         end
     end
 
-    // Directed collision: when the synchronized CS is about to show a falling
-    // edge on the next cycle, fire a sample so sample_valid and the frame
-    // latch happen on the SAME clock edge.
+    // collision: fire a sample on the same edge the frame latches
     logic collided = 0;
     always @(posedge clk) begin
         if (!collided && n_frames == COLLIDE_FRAME &&
@@ -83,22 +74,19 @@ module tb_gsr_frame;
         end
     end
 
-    // ---------------- reference model ----------------
-    // Mirrors what the frame SHOULD contain, using only the values the
-    // testbench sent (not the DUT's internal registers).
+    // reference model: what each frame should hold, built only from the inputs
     logic signed [15:0] c_raw = 0, c_filt = 0, c_base = 0, c_delta = 0;
     logic               c_scr_active = 0, c_new = 0;
     logic        [7:0]  c_scr_count = 0;
     logic        [15:0] c_scr_amp = 0;
 
-    logic [119:0] exp_q [$];     // expected bytes 0–14, one per frame
+    logic [119:0] exp_q [$];     // expected bytes 0-14, one per frame
     logic         exp_new_q [$];
     int           frames_latched = 0;
     int           collisions_seen = 0;
 
     always @(posedge clk) if (rst_n) begin
-        // 1. If a frame is latched on this edge, record what it should hold
-        //    (values committed BEFORE this edge).
+        // 1. frame latched on this edge: record the values from before this edge
         if (dut.u_slave.cs_fall) begin
             exp_q.push_back({8'b1010_0101, frames_latched[7:0],
                              c_raw, c_filt, c_base, c_delta,
@@ -107,7 +95,7 @@ module tb_gsr_frame;
             if (sample_valid) collisions_seen++;
             frames_latched++;
         end
-        // 2. Then apply this edge's sample (it shows up in the NEXT frame).
+        // 2. then apply this edge's sample (shows up in the next frame)
         if (dut.u_slave.cs_fall) c_new = sample_valid;
         else if (sample_valid)   c_new = 1'b1;
         if (sample_valid) begin
@@ -116,7 +104,7 @@ module tb_gsr_frame;
         end
     end
 
-    // ---------------- check each received frame ----------------
+    // check each received frame
     int errors = 0, checked = 0, n_new = 0;
     logic [7:0] csum;
     logic [119:0] exp_body;
@@ -145,7 +133,7 @@ module tb_gsr_frame;
             $display("  expected %s", bytes_str({exp_body, 8'b0}));
             errors++;
         end
-        if (rx[40]) n_new++;     // byte 10 (status) = rx[47:40]; bit 0 = new_sample
+        if (rx[40]) n_new++;     // status bit 0 = new_sample
         checked++;
     end
 
