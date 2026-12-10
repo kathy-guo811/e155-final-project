@@ -1,17 +1,14 @@
-// tb_final_project.sv — end-to-end test of final_project:
-//   fake ADS1118 → FPGA (1A–1E) → fake STM32 reading frames at 1.25 MHz.
+// tb_final_project.sv
+// Ishita Raje and Kathy Guo
+// E155 MicroPs Final Project, Fall 2026
 //
-// Checks on every frame: header, checksum, seq +1, delta = filtered - baseline.
-// Checks on every new sample:
-//   raw      = the ADC model's samples, in order (through the BRAM buffer)
-//   filtered = bit-exact IIR of raw (same math as gsr_filter)
-// End checks: baseline set during calibration, the model's SCR bump detected.
-//
-// Timing scaled 50x (tick 625 us, frames every 200 us). Calibration shortened
-// to 16 samples (CAL_SHIFT = 4).
+// End-to-end test: fake ADS1118 -> final_project -> fake STM32 reading frames at 1.25 MHz.
+// Checks every frame (header, checksum, seq, delta) and every new sample (raw and filtered, bit-exact).
+// End checks: baseline set during calibration and the SCR bump detected once.
+// Timing scaled 50x; calibration shortened to 16 samples (CAL_SHIFT = 4).
 `timescale 1ns/1ps
 module tb_final_project;
-    localparam int NSAMPLES  = 220;   // ADC model bump starts at sample 100
+    localparam int NSAMPLES  = 220;   // bump starts at sample 100
     localparam int CAL_START = 40;    // let the filter settle first
     localparam int CAL_END   = 70;
 
@@ -27,16 +24,14 @@ module tb_final_project;
     stm32_spi_master_model #(.SCLK_HALF_NS(400.0)) u_mcu
         (.cs_n(mcu_cs_n), .sclk(mcu_sclk), .miso(mcu_miso), .rx, .n_frames);
 
-    // ---------------- reference: expected raw and filtered ----------------
-    // The ADC returns the previous conversion (read 0 gives 0, read k gives
-    // samples[k-1]); final_project drops read 0, so sample k = samples[k].
+    // expected raw: final_project drops read 0, so sample k = samples[k]
     function automatic logic signed [15:0] exp_raw(int k);
         return u_adc.samples[k];
     endfunction
 
-    logic signed [20:0] acc;      // IIR model, K = 5 (same as gsr_filter)
+    logic signed [20:0] acc;      // IIR model, K = 5 (same as final_project)
 
-    // ---------------- frame checker ----------------
+    // frame checker
     int errors = 0, samples = 0, frames = 0, led_on = 0;
     logic [7:0] csum, prev_seq;
     logic signed [15:0] raw, filt, base, delta, exp_f;
@@ -81,7 +76,7 @@ module tb_final_project;
 
     always @(posedge led) led_on++;
 
-    // ---------------- calibration window (what the MCU will do) ----------------
+    // calibration window, like the MCU will do
     initial begin
         wait (samples == CAL_START); mcu_cal = 1;
         wait (samples == CAL_END);   mcu_cal = 0;
@@ -89,10 +84,9 @@ module tb_final_project;
 
     initial begin
         $dumpfile("tb_final_project.vcd");
-        // Dump only what's worth looking at. Dumping everything (including the
-        // 12 MHz clock for ~1.6M cycles) makes a waveform file of 100+ MB.
-        $dumpvars(1, tb_final_project);          // ADC + MCU SPI wires, cal, led
-        $dumpvars(0, tb_final_project.dut.raw);  // values that change once per sample
+        // dump only the useful signals (dumping everything makes a 100+ MB file)
+        $dumpvars(1, tb_final_project);          // SPI wires, cal, led
+        $dumpvars(0, tb_final_project.dut.raw);  // per-sample values
         $dumpvars(0, tb_final_project.dut.filtered);
         $dumpvars(0, tb_final_project.dut.baseline);
         $dumpvars(0, tb_final_project.dut.delta);
