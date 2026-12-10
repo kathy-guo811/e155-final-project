@@ -83,6 +83,11 @@ typedef struct {
     int biggest;                // question index 1..5 with the biggest response,
                                 // -1 = too close to call, -2 = no response
                                 // (same values as respBiggest in SESSION.h)
+    // Averages over the whole questioning period, shown in the HR and GSR
+    // columns while the results are up (labels become "Avg HR change" and
+    // "Avg GSR Δ"; the live values come back on Start or Reset)
+    int hrChange, haveHr;       // avg HR while questioning - resting HR (bpm)
+    int gsrAvg,   haveGsr;      // avg GSR delta while questioning (codes)
 } ScreenSummary;
 
 /* Covers the plot area with the results. Drawn in small steps from
