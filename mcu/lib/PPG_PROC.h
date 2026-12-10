@@ -10,17 +10,14 @@
 // PPG_THR_FRAC of a decaying envelope. The time between peaks is the IBI.
 // IBIs that don't fit the recent rhythm are reported as 0 and not kept.
 // HR = 60000 / median of the last 5 IBIs.
-//
-// No hardware access, so it also builds on a laptop (mcu/test/test_ppg_proc.c).
+
 
 #ifndef PPG_PROC_H
 #define PPG_PROC_H
 
 #include <stdint.h>
 
-///////////////////////////////////////////////////////////////////////////////
-// Constants (must match ppg_model.py)
-///////////////////////////////////////////////////////////////////////////////
+// Constants
 
 #define PPG_FS            100      // samples per second
 #define PPG_DT_MS         10       // ms per sample
@@ -39,9 +36,7 @@
 #define PPG_IBI_CHECK_MIN 3        // stored IBIs needed before checking
 #define PPG_MAX_REJECTS   3        // rejections in a row -> clear the history
 
-///////////////////////////////////////////////////////////////////////////////
 // Types
-///////////////////////////////////////////////////////////////////////////////
 
 typedef struct {
     uint32_t idx;      // sample index of the peak (since the last reset)
@@ -69,9 +64,7 @@ typedef struct {
     int      finger;                // 1 while a finger is on the sensor
 } PpgProc;
 
-///////////////////////////////////////////////////////////////////////////////
-// Function prototypes
-///////////////////////////////////////////////////////////////////////////////
+// Functions
 
 /* Clears all state. Call once at start (ppgProcess also calls it when the
  * finger is lifted). */
