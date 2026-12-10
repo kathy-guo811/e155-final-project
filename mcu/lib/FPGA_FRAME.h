@@ -1,22 +1,8 @@
 // FPGA_FRAME.h
 // Kathy Guo
 // 11/16/2026
-//
-// MCU side of the FPGA to MCU link (task 1E). Every 10 ms the STM32 reads one
-// 16-byte frame from the FPGA over SPI1 (it sends dummy bytes on MOSI).
-//
-// SPI1: master, mode 0, MSB first, 80 MHz / 64 = 1.25 MHz, software CS on PA11.
-// Has to match fpga/src/spi_slave_tx.sv.
-//
-// Pins:
-//   PA5  SCK  -> FPGA sclk (P26, SW7 switch 3)
-//   PA6  MISO <- FPGA miso (P27, SW7 switch 4)
-//   PA7  MOSI    not connected
-//   PA11 CS   -> FPGA cs_n (P20, SW7 switch 5)
-//
-// Frame (high byte first): header, seq, raw(2), filtered(2), baseline(2),
-// delta(2), status (bit 0 new sample, bit 1 SCR active), scr_count,
-// scr_amp(2), 0, checksum (XOR of bytes 0-14).
+// MCU side of the FPGA to MCU link (task 1E). Every 10 ms the STM32 reads one 16-byte frame from the FPGA over SPI1 (it sends dummy bytes on MOSI).
+
 
 #ifndef FPGA_FRAME_H
 #define FPGA_FRAME_H
@@ -24,9 +10,7 @@
 #include <stdint.h>
 #include <stm32l432xx.h>
 
-///////////////////////////////////////////////////////////////////////////////
 // Constants
-///////////////////////////////////////////////////////////////////////////////
 
 #define FRAME_LEN           16
 #define FRAME_HEADER        0b10100101
@@ -42,9 +26,7 @@
 #define FRAME_BAD_HEADER    1
 #define FRAME_BAD_CHECKSUM  2
 
-///////////////////////////////////////////////////////////////////////////////
-// Types
-///////////////////////////////////////////////////////////////////////////////
+//Types
 
 typedef struct {
     uint8_t  seq;
@@ -57,9 +39,7 @@ typedef struct {
     uint16_t scr_amp;
 } GsrFrame;
 
-///////////////////////////////////////////////////////////////////////////////
-// Function prototypes
-///////////////////////////////////////////////////////////////////////////////
+// Functions
 
 /* Sets up SPI1 in mode 0 at 1.25 MHz and the CS pin (idle high).
  * Call after configureClock() and gpioEnable() for ports A and B. */
