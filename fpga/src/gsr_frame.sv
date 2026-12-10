@@ -1,32 +1,16 @@
-// gsr_frame.sv — builds the 16-byte FPGA → MCU frame and sends it over SPI.
+// gsr_frame.sv
+// Ishita Raje and Kathy Guo
+// E155 MicroPs Final Project, Fall 2026
 //
-// Frame layout (byte 0 is sent first; multi-byte fields are high byte first):
-//
-//   Byte   Field        Notes
-//   0      header       8'b1010_0101 (0xA5), lets the MCU find the frame start
-//   1      seq          frame counter, +1 every frame (wraps 255 → 0)
-//   2-3    raw          latest ADC code (signed)
-//   4-5    filtered     IIR output (signed)
-//   6-7    baseline     from 1D (signed)
-//   8-9    delta        filtered − baseline, from 1D (signed)
-//   10     status       [0] new_sample: a GSR sample arrived since last frame
-//                       [1] scr_active: SCR detector is in an SCR (from 1D)
-//                       [7:2] reserved, 0
-//   11     scr_count    number of SCRs detected (from 1D)
-//   12-13  scr_amp      amplitude of the last SCR (from 1D)
-//   14     reserved     0
-//   15     checksum     XOR of bytes 0–14
-//
-// The MCU reads a frame every 10 ms, but GSR updates every 31.25 ms, so about
-// 2 of every 3 frames repeat the same data with new_sample = 0.
-//
-// Until 1D exists, tie baseline, delta, scr_active, scr_count and scr_amp to 0.
+// Builds the 16-byte FPGA-to-MCU frame and sends it over SPI.
+// Bytes (high byte first): 0xA5, seq, raw(2), filtered(2), baseline(2), delta(2), status, scr_count, scr_amp(2), 0, XOR checksum of bytes 0-14.
+// status = {6'b0, scr_active, new_sample}; the MCU reads every 10 ms, so most frames repeat data with new_sample = 0.
 module gsr_frame (
     input  logic               clk,
     input  logic               rst_n,
 
-    // GSR data in. All fields are captured together when sample_valid pulses.
-    input  logic               sample_valid,  // 1-cycle pulse (e.g. filter out_valid)
+    // GSR data, all captured when sample_valid pulses
+    input  logic               sample_valid,
     input  logic signed [15:0] raw,
     input  logic signed [15:0] filtered,
     input  logic signed [15:0] baseline,
@@ -42,7 +26,7 @@ module gsr_frame (
 );
     localparam logic [7:0] HEADER = 8'b1010_0101;
 
-    // Hold the latest values so the frame stays stable between samples.
+    // hold the latest values so the frame stays stable between samples
     logic signed [15:0] raw_r, filt_r, base_r, delta_r;
     logic               scr_active_r;
     logic        [7:0]  scr_count_r;
@@ -68,9 +52,7 @@ module gsr_frame (
                 scr_amp_r    <= scr_amp;
             end
 
-            // new_sample: set by a new sample, cleared when a frame is sent.
-            // If a sample arrives on the same cycle a frame is latched, it is
-            // not in that frame, so it stays "new" for the next one.
+            // set by a new sample, cleared when a frame is sent (a sample on the same cycle stays new)
             if (load)              new_sample <= sample_valid;
             else if (sample_valid) new_sample <= 1'b1;
 
@@ -78,7 +60,7 @@ module gsr_frame (
         end
     end
 
-    // Assemble bytes 0–14, then the checksum.
+    // bytes 0-14, then checksum
     logic [7:0] status;
     assign status = {6'b000000, scr_active_r, new_sample};
 
