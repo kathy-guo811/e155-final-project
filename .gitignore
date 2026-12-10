@@ -9,3 +9,5 @@ mcu/test/out/
 
 # Generated log files during testing
 runs/
+synth_out/
+
