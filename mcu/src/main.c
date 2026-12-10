@@ -87,16 +87,16 @@ Bring-up tests for both MCU data paths, run together in one 10 ms loop.
 #define RUN_FPGA          1      // 1 = run the FPGA link test
 #define RUN_TFT           1      // 1 = use the TFT display
 #define TFT_STATIC_TEST   0      // 1 = 3A test screen, 0 = live polygraph screen (3B)
-#define TIMING_PIN        PA12   // high while the screen is drawn (scope)
+#define TIMING_PIN        PA0   // high while the screen is drawn (scope)
 #define LIVE_SCREEN       (RUN_TFT && !TFT_STATIC_TEST)
 #define COUNTER_TEST      0      // 1 = FPGA is running top_1e_link.sv
 #define FRAME_PERIOD_MS   10
 #define STATS_EVERY       100    // frames between stats lines (100 = 1 s)
 #define PATTERN_BASELINE  0b0001001000110100   // must match top_1e_link.sv
-#define CAL_PIN           PA8    // -> FPGA mcu_cal (high = calibrating)
+#define CAL_PIN           PA1    // -> FPGA mcu_cal (high = calibrating)
 #define CAL_SETTLE_TICKS  1300   // raise mcu_cal 13 s into calibration (FPGA averages the last ~16 s)
-#define START_PIN         PA3     // Start button to GND (A2 on the Nucleo-32)
-#define RESET_PIN         PA4    // Reset button to GND (A3 on the Nucleo-32)
+#define START_PIN         PA8     // Start button to GND (A2 on the Nucleo-32)
+#define RESET_PIN         PA12    // Reset button to GND (A3 on the Nucleo-32)
 #define AUTO_START        0      // 1 = press Start once at boot (no buttons needed)
 
 #if PRINT_TO_UART
