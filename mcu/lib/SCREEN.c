@@ -3,7 +3,8 @@
 // iraje@hmc.edu
 // 11/29/2026 (new layout and fonts 12/2/2026,
 //             session phases for 4B added 12/5/2026,
-//             end-of-session summary added 12/6/2026 by Kathy Guo)
+//             end-of-session summary added 12/6/2026 by Kathy Guo,
+//             question number in the status and results bars 12/8/2026)
 //
 // The polygraph screen (task 3B). See SCREEN.h for the layout.
 //
@@ -112,20 +113,30 @@ typedef struct {
 
 static Trace gsrTrace, ppgTrace;
 
-// End-of-session summary over the plot area (rows SUM_TOP..SUM_BOTTOM).
+// End-of-session results over the plot area (rows SUM_TOP..SUM_BOTTOM).
 // Drawn and erased in small steps from screenUpdate so no pass runs long.
 #define SUM_TOP        28
 #define SUM_BOTTOM     208
 #define SUM_ROWS_STEP  4       // rows cleared per pass (~4 ms at 10 MHz SPI)
-#define SUM_VALUE_X    230     // value column
-#define SUM_MEDIUM     30      // peak score for "Medium" response
-#define SUM_HIGH       60      // peak score for "High" response
+
+// Results bars: 6 slots of 75 px across the 452 px content width
+#define RES_TITLE_Y    50      // baseline of the title and the verdict
+#define RES_TOP        72      // top of the bar area (tallest positive bar)
+#define RES_BOTTOM     176     // bottom of the bar area (biggest drop)
+#define RES_H          (RES_BOTTOM - RES_TOP)
+#define RES_SLOT_W     75
+#define RES_BAR_W      44
+#define RES_LABEL_Y    204     // baseline of "Q1".."Q6"
+#define RES_CHUNKS     4       // each bar is drawn in 4 pieces (one per pass)
+#define RES_PARTS      (RES_CHUNKS + 1)   // + one pass for its two labels
 
 enum { SUM_NONE, SUM_CLEAR_SHOW, SUM_DRAW, SUM_SHOWN, SUM_CLEAR_HIDE };
 static int           sumState = SUM_NONE;
 static int           sumRow;           // next row to clear
-static int           sumLine;          // next text line to draw
+static int           sumLine;          // next drawing step
 static ScreenSummary sum;
+static int           resZeroY;         // row of the zero line
+static int           resRange;         // percent that spans the whole bar area
 
 static int   gsrStarted = 0;
 static float gsrCenter  = 0;
@@ -140,6 +151,7 @@ static int16_t delta = 0;        static int deltaDirty = 0;
 static int     scrCount = -1;    static int scrDirty = 0;      // -1 = no frame yet
 static int     phase = SCREEN_IDLE;                           // session phase (4B)
 static int     phaseSeconds = 0; static int statusDirty = 1;   // countdown, 0 = none
+static int     question = 0;                                   // 1..6 while questioning, 0 = none
 static int     score = -1;       static int scoreDirty = 1;    // -1 = no score yet
 
 // Text currently on screen, so it can be compared and erased
@@ -415,19 +427,24 @@ static void drawScore(void) {
 // 12 px left of the text:
 //   idle         "Press Start"          dim
 //   calibrating  "Calibrating · 18 s"   amber dot
-//   questioning  "Live · 45 s"          green
+//   questioning  "Question 3 · 12 s"    green ("Live" if no question number)
 //   done         "Done"                 sky blue
 // The · is a 2x2 square between two spaces.
 static void drawStatus(void) {
     tftFillRect(statusLeft, 8, X_END + 1 - statusLeft, 18, C_BG);   // erase old
 
     const char *word;
+    char        qWord[16];
     uint32_t    dot, color;
     switch (phase) {
         case SCREEN_CAL:  word = "Calibrating"; dot = C_AMBER; color = C_TEXT;  break;
         case SCREEN_LIVE: word = "Live";        dot = C_GREEN; color = C_GREEN; break;
         case SCREEN_DONE: word = "Done";        dot = C_SKY;   color = C_SKY;   break;
         default:          word = "Press Start"; dot = C_DIM;   color = C_DIM;   break;
+    }
+    if (phase == SCREEN_LIVE && question > 0) {
+        snprintf(qWord, sizeof qWord, "Question %d", question);
+        word = qWord;
     }
 
     char num[8] = "";
@@ -559,6 +576,10 @@ void screenSetCalibrating(int seconds_left) {
     else                  screenSetPhase(SCREEN_LIVE, 0);
 }
 
+void screenSetQuestion(int q) {
+    if (q != question) { question = q; statusDirty = 1; }
+}
+
 void screenSetScore(int percent) {
     if (percent > 100) percent = 100;
     if (percent < 0)   percent = -1;
@@ -606,7 +627,7 @@ void screenUpdate(uint32_t loops) {
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// End-of-session summary
+// End-of-session results
 ///////////////////////////////////////////////////////////////////////////////
 
 void screenShowSummary(const ScreenSummary *s) {
@@ -622,59 +643,120 @@ void screenHideSummary(void) {
     sumRow   = SUM_TOP;
 }
 
-// One summary row: dim label on the left, value in the value column.
-static void summaryRow(int baseline, const char *label, const char *value,
-                       uint32_t color) {
-    drawText(X_LEFT, baseline, label, F_SMALL, C_DIM);
-    drawText(SUM_VALUE_X, baseline, value, F_LABEL, color);
+// Bar and label colors for question i: warm-up dim, biggest green, rest sky.
+static uint32_t resBarColor(int i) {
+    if (i == 0)           return C_TRACK;
+    if (i == sum.biggest) return C_GREEN;
+    return C_SKY;
+}
+static uint32_t resTextColor(int i) {
+    if (i == 0)           return C_DIM;
+    if (i == sum.biggest) return C_GREEN;
+    return C_TEXT;
 }
 
-// Draws text line n of the summary. Returns 0 once every line is drawn.
-static int summaryLine(int n) {
-    char v[24];
-    switch (n) {
-        case 0: {                                   // title and response level
-            drawText(X_LEFT, 56, "Session summary", F_LABEL, C_TEXT);
-            const char *level; uint32_t c;
-            if      (sum.peakScore < 0)          { level = "--";     c = C_DIM;   }
-            else if (sum.peakScore >= SUM_HIGH)  { level = "High";   c = C_RED;   }
-            else if (sum.peakScore >= SUM_MEDIUM){ level = "Medium"; c = C_AMBER; }
-            else                                 { level = "Low";    c = C_GREEN; }
-            char t[24];
-            snprintf(t, sizeof t, "%s response", level);
-            drawText(X_END - textWidth(t, F_LABEL), 56, t, F_LABEL, c);
-            return 1;
-        }
-        case 1:
-            if (sum.meanScore >= 0)
-                snprintf(v, sizeof v, "mean %d   peak %d", sum.meanScore, sum.peakScore);
-            else strcpy(v, "--");
-            summaryRow(90, "Response score", v, C_TEXT);
-            return 1;
-        case 2:
-            snprintf(v, sizeof v, "%d", sum.scrEvents);
-            summaryRow(118, "SCR events", v, C_SKY);
-            return 1;
-        case 3:
-            if (sum.hrBase > 0 && sum.hrMean > 0)
-                snprintf(v, sizeof v, "%d bpm (rest %d)", sum.hrMean, sum.hrBase);
-            else strcpy(v, "--");
-            summaryRow(146, "Avg heart rate", v, C_ROSE);
-            return 1;
-        case 4:
-            if (sum.haveDelta) {
-                int t = sum.peakDelta * 5 / 8;       // tenths of a mV (62.5 uV per code)
-                int a = t < 0 ? -t : t;
-                snprintf(v, sizeof v, "%s%d.%d mV", t < 0 ? "-" : "+", a / 10, a % 10);
-            } else strcpy(v, "--");
-            summaryRow(174, "Peak GSR change", v, C_SKY);
-            return 1;
-        case 5:
-            drawText(X_LEFT, 202, "Press Start to run again", F_SMALL, C_DIM);
-            return 1;
-        default:
-            return 0;
+// Center column of question i's slot
+static int resCenter(int i) {
+    return X_LEFT + i * RES_SLOT_W + RES_SLOT_W / 2;
+}
+
+// Bar height in pixels for a percent (at least 1 px if it is not 0)
+static int resBarHeight(int pct) {
+    int a = pct < 0 ? -pct : pct;
+    int h = a * RES_H / resRange;
+    if (h == 0 && a > 0) h = 1;
+    return h;
+}
+
+// Works out the scale so the biggest rise reaches RES_TOP and the biggest
+// drop reaches RES_BOTTOM, with the zero line in between. With no drops the
+// zero line is at the bottom, so the tallest bar uses the whole height.
+static void resLayout(void) {
+    int maxUp = 0, maxDown = 0;
+    for (int i = 0; i < SCREEN_NUM_Q; i++) {
+        if (!sum.valid[i]) continue;
+        if ( sum.pct[i] > maxUp)   maxUp   =  sum.pct[i];
+        if (-sum.pct[i] > maxDown) maxDown = -sum.pct[i];
     }
+    resRange = maxUp + maxDown;
+    if (resRange == 0) resRange = 1;                 // every bar is 0: avoid / 0
+    resZeroY = RES_TOP + RES_H * maxUp / resRange;
+}
+
+// Draws piece `chunk` (0..RES_CHUNKS-1) of question i's bar. Rises go up from
+// the row above the zero line, drops go down from the row below it.
+static void resBarChunk(int i, int chunk) {
+    if (!sum.valid[i]) return;
+    int h = resBarHeight(sum.pct[i]);
+    if (h == 0) return;
+    int y0   = (sum.pct[i] > 0) ? resZeroY - h : resZeroY + 1;   // top row of the bar
+    int rows = (h + RES_CHUNKS - 1) / RES_CHUNKS;                 // rows per piece
+    int y    = y0 + chunk * rows;
+    if (y >= y0 + h) return;
+    if (y + rows > y0 + h) rows = y0 + h - y;
+    int x = resCenter(i) - RES_BAR_W / 2;
+    tftFillRect(x, y, RES_BAR_W, rows, resBarColor(i));
+}
+
+// Draws question i's value ("+19%", above a rise, below a drop) and its name
+// ("Q1 warm-up", "Q2", ...) under the bar area.
+static void resLabels(int i) {
+    char v[16];
+    int  y;
+    if (!sum.valid[i]) {
+        strcpy(v, "--");
+        y = resZeroY - 4;
+    } else {
+        int h = resBarHeight(sum.pct[i]);
+        if (sum.pct[i] == 0) strcpy(v, "0%");
+        else                 snprintf(v, sizeof v, "%+d%%", sum.pct[i]);
+        if (sum.pct[i] >= 0) y = resZeroY - h - 4;          // just above the bar
+        else                 y = resZeroY + 1 + h + 13;     // just below the bar
+    }
+    drawText(resCenter(i) - textWidth(v, F_SMALL) / 2, y, v, F_SMALL,
+             sum.valid[i] ? resTextColor(i) : C_DIM);
+
+    char name[16];
+    if (i == 0) strcpy(name, "Q1 warm-up");
+    else        snprintf(name, sizeof name, "Q%d", i + 1);
+    drawText(resCenter(i) - textWidth(name, F_SMALL) / 2, RES_LABEL_Y, name, F_SMALL,
+             resTextColor(i));
+}
+
+// Does drawing step n of the results. Returns 0 once every step is done.
+//   0       title and verdict
+//   1       scale and zero line
+//   2 + ..  for each question: RES_CHUNKS bar pieces, then its labels
+static int summaryLine(int n) {
+    if (n == 0) {
+        drawText(X_LEFT, RES_TITLE_Y, "Responses by question", F_LABEL, C_TEXT);
+        char t[24];
+        uint32_t c;
+        if (sum.biggest >= 1) {
+            snprintf(t, sizeof t, "Biggest: Q%d", sum.biggest + 1);
+            c = C_GREEN;
+        } else if (sum.biggest == -1) {
+            strcpy(t, "Too close");
+            c = C_AMBER;
+        } else {
+            strcpy(t, "No response");
+            c = C_DIM;
+        }
+        drawText(X_END - textWidth(t, F_LABEL), RES_TITLE_Y, t, F_LABEL, c);
+        return 1;
+    }
+    if (n == 1) {
+        resLayout();
+        tftDrawHLine(X_LEFT, resZeroY, CONTENT_W, C_LINE);
+        return 1;
+    }
+    n -= 2;
+    int i    = n / RES_PARTS;
+    int part = n % RES_PARTS;
+    if (i >= SCREEN_NUM_Q) return 0;                  // all done
+    if (part < RES_CHUNKS) resBarChunk(i, part);
+    else                   resLabels(i);
+    return 1;
 }
 
 // Does one step of drawing or erasing the summary.
