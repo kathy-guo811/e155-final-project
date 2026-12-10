@@ -1,14 +1,9 @@
-// tb_gsr_buffer.sv — checks gsr_buffer wraps and reads back correctly.
+// tb_gsr_buffer.sv
+// Ishita Raje and Kathy Guo
+// E155 MicroPs Final Project, Fall 2026
 //
-// Uses AW = 3 (depth 8) so the wrap can be tested with a handful of
-// hardcoded writes. The logic is identical for AW = 10.
-//
-// Writes 101..110 (10 samples) into an 8-deep buffer:
-//   101..108 fill addresses 0..7, then 109 and 110 wrap to addresses 0 and 1.
-// Expected contents afterwards:
-//   addr: 0    1    2    3    4    5    6    7
-//   data: 109  110  103  104  105  106  107  108
-// and wptr = 2.
+// Tests gsr_buffer with AW = 3 (depth 8): writes 101..110, so 109 and 110 wrap to addresses 0 and 1.
+// Expected: addr 0..7 = 109 110 103 104 105 106 107 108, and wptr = 2.
 `timescale 1ns/1ps
 module tb_gsr_buffer;
     logic        clk, rst_n, we;
@@ -21,7 +16,7 @@ module tb_gsr_buffer;
         .raddr(raddr), .rdata(rdata), .wptr(wptr)
     );
 
-    // 10 ns clock, rising edges at 5, 15, 25, ...
+    // 10 ns clock
     initial clk = 0;
     always #5 clk = ~clk;
 
@@ -30,7 +25,7 @@ module tb_gsr_buffer;
         rst_n = 0; we = 0; wdata = 0; raddr = 0;
         #12 rst_n = 1;
 
-        // ---- Write 10 samples (each #10 contains one rising edge) ----
+        // write 10 samples (one rising edge per #10)
         we = 1;
         wdata = 16'd101; #10;
         wdata = 16'd102; #10;
@@ -39,7 +34,7 @@ module tb_gsr_buffer;
         wdata = 16'd105; #10;
         wdata = 16'd106; #10;
         wdata = 16'd107; #10;
-        wdata = 16'd108; #10;   // buffer full, wptr wraps to 0
+        wdata = 16'd108; #10;   // full, wptr wraps to 0
         wdata = 16'd109; #10;   // overwrites addr 0
         wdata = 16'd110; #10;   // overwrites addr 1
         we = 0;
@@ -48,7 +43,7 @@ module tb_gsr_buffer;
             $display("ERROR: wptr = %0d, expected 2", wptr); errors = errors + 1;
         end
 
-        // ---- Read back: set raddr, wait one edge, check rdata ----
+        // read back: set raddr, wait one edge, check rdata
         raddr = 3'd0; #10;
         if (rdata !== 16'd109) begin $display("ERROR addr 0: got %0d, expected 109", rdata); errors = errors + 1; end
         raddr = 3'd1; #10;
@@ -66,11 +61,11 @@ module tb_gsr_buffer;
         raddr = 3'd7; #10;
         if (rdata !== 16'd108) begin $display("ERROR addr 7: got %0d, expected 108", rdata); errors = errors + 1; end
 
-        // ---- Newest sample is at wptr - 1 ----
+        // newest sample is at wptr - 1
         raddr = wptr - 3'd1; #10;
         if (rdata !== 16'd110) begin $display("ERROR newest: got %0d, expected 110", rdata); errors = errors + 1; end
 
-        // ---- Reset clears wptr (memory keeps its contents) ----
+        // reset clears wptr (memory keeps its contents)
         rst_n = 0; #10;
         if (wptr !== 3'd0) begin $display("ERROR: wptr = %0d after reset, expected 0", wptr); errors = errors + 1; end
         rst_n = 1;
