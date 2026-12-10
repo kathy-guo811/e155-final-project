@@ -12,20 +12,13 @@
 // first question no matter what), questions 2-6 are the real ones.
 // sessionStep() runs once per 10 ms pass and returns what changed, so main.c
 // handles the hardware side in one place.
-//
-// Response for each question: the biggest rise or drop in filtered GSR from
-// 1 to 10 s after it's asked, as a percent of the level when it was asked.
-//
-// No hardware access, so it builds on a laptop (mcu/test/test_session.c).
 
 #ifndef SESSION_H
 #define SESSION_H
 
 #include <stdint.h>
 
-///////////////////////////////////////////////////////////////////////////////
 // Constants
-///////////////////////////////////////////////////////////////////////////////
 
 #define SESSION_TICK_MS        10                         // one loop pass
 #define SESSION_CAL_TICKS      (30 * 1000 / SESSION_TICK_MS)    // 30 s
@@ -46,9 +39,7 @@
 #define RESP_TOO_CLOSE         (-1)
 #define RESP_NO_WINNER         (-2)     // no question went up
 
-///////////////////////////////////////////////////////////////////////////////
 // Types
-///////////////////////////////////////////////////////////////////////////////
 
 typedef enum {
     SESSION_IDLE,        // waiting for Start
@@ -87,9 +78,7 @@ typedef struct {
     int   cur;               // question being measured (0..5), -1 = none
 } Responses;
 
-///////////////////////////////////////////////////////////////////////////////
-// Function prototypes
-///////////////////////////////////////////////////////////////////////////////
+// Functions
 
 /* Starts in IDLE. */
 void sessionInit(Session *s);
