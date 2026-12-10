@@ -30,12 +30,12 @@ void initSPI(int br, int cpol, int cpha) {
     SPI1->CR2 &= ~SPI_CR2_DS_Msk; // clear existing data size 
     SPI1->CR1 |= _VAL2FLD(SPI_CR1_CPHA, cpha);  //clock phase
     SPI1->CR1 |= _VAL2FLD(SPI_CR1_CPOL, cpol);  // clock polarity 
-    SPI1->CR2 |= _VAL2FLD(SPI_CR2_DS, 0b0111);  // data size set yp 8-bit frame
+    SPI1->CR2 |= _VAL2FLD(SPI_CR2_DS, 0b0111);  // 8-bit frame
 
     SPI1->CR1 |= SPI_CR1_SSM; // software slave management
     SPI1->CR1 |= SPI_CR1_SSI; // internal slave select
     
-    SPI1->CR2 |= SPI_CR2_FRXTH;  //flag that goes to 1 when at least 8-bits avaliable 
+    SPI1->CR2 |= SPI_CR2_FRXTH;  // RXNE when at least 8 bits available
     SPI1->CR1 |= SPI_CR1_SPE; //SPI enable
 }
 

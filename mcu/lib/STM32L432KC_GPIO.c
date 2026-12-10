@@ -5,7 +5,7 @@
 #include "STM32L432KC_GPIO.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-// PIO Helper Functions
+// GPIO Helper Functions
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void gpioEnable(int port_id) {
@@ -22,9 +22,9 @@ void gpioEnable(int port_id) {
   }
 }
 
-/* Returns the port ID that corresponds to a given pin.
+/* Returns a pin's offset within its port.
  *    -- pin: a GPIO pin ID, e.g. PA3
- *    -- return: a GPIO port ID, e.g. GPIO_PORT_ID_A */
+ *    -- return: the pin number within the port (0-15), e.g. 3 */
 int gpioPinOffset(int gpio_pin) {
   // Returns offset of pin within port (given by 4 least significant bits)
   return gpio_pin & 0x0F;
@@ -32,14 +32,14 @@ int gpioPinOffset(int gpio_pin) {
 
 /* Returns the port ID that corresponds to a given pin.
  *    -- pin: a GPIO pin ID, e.g. PA3
- *    -- return: a GPIO port ID, e.g. GPIO_PORT_ID_A */
+ *    -- return: a GPIO port ID, e.g. GPIO_PORT_A */
 int gpioPinToPort(int gpio_pin) {
   // Shift to the right by 4 bits since there are 16 (2^4) pins per port
   return gpio_pin >> 4;
 }
 
 /* Returns a pointer to the given port's base address.
- *    -- port: a GPIO port ID, e.g. GPIO_PORT_ID_A
+ *    -- port: a GPIO port ID, e.g. GPIO_PORT_A
  *    -- return: a pointer to a gpio-sized block of memory at the port "port" */
 GPIO_TypeDef * gpioPortToBase(int port) {
   GPIO_TypeDef * port_id = 0x0;
@@ -58,8 +58,8 @@ GPIO_TypeDef * gpioPortToBase(int port) {
 }
 
 /* Given a pin, returns a pointer to the corresponding port's base address.
- *    -- pin: a PIO pin ID, e.g. PIO_PA3
- *    -- return: a pointer to a Pio-sized block of memory at the pin's port */
+ *    -- pin: a GPIO pin ID, e.g. PA3
+ *    -- return: a pointer to a GPIO-sized block of memory at the pin's port */
 GPIO_TypeDef * gpioPinToBase(int gpio_pin) {
   return gpioPortToBase(gpioPinToPort(gpio_pin));
 }
