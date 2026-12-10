@@ -4,7 +4,8 @@
 // 11/29/2026 (new layout and fonts 12/2/2026,
 //             session phases for 4B added 12/5/2026,
 //             end-of-session summary added 12/6/2026 by Kathy Guo,
-//             question number in the status and results bars 12/8/2026)
+//             question number in the status and results bars 12/8/2026,
+//             average HR change and GSR delta on the results 12/8/2026)
 //
 // The polygraph screen (task 3B). See SCREEN.h for the layout.
 //
@@ -152,6 +153,9 @@ static int     scrCount = -1;    static int scrDirty = 0;      // -1 = no frame 
 static int     phase = SCREEN_IDLE;                           // session phase (4B)
 static int     phaseSeconds = 0; static int statusDirty = 1;   // countdown, 0 = none
 static int     question = 0;                                   // 1..6 while questioning, 0 = none
+static int     avgMode = 0;      // 1 while the results show: HR and GSR columns show averages
+static int     hrLabelAvg  = 0;  // which HR label is on screen (1 = "Avg HR change")
+static int     gsrLabelAvg = 0;  // which GSR label is on screen (1 = "Avg GSR Δ")
 static int     score = -1;       static int scoreDirty = 1;    // -1 = no score yet
 
 // Text currently on screen, so it can be compared and erased
@@ -283,6 +287,27 @@ static void drawDelta(int x, int baseline, uint32_t color) {
         tftDrawPixel(x + 3 + half, top + r, color);
     }
     tftDrawHLine(x, top + 6, 7, color);         // bottom side
+}
+
+// HR and GSR column labels: live or averages (while the results show)
+static const char *hrLabel(int avg)  { return avg ? "Avg HR change" : "Heart rate"; }
+static const char *gsrLabel(int avg) { return avg ? "Avg GSR " : "GSR "; }   // + Δ
+
+// Swaps the HR label to match avgMode: erase the old one, draw the new one.
+static void redrawHrLabel(void) {
+    eraseText(HR_X + 10, LABEL_Y, hrLabel(hrLabelAvg), F_SMALL);
+    drawText(HR_X + 10, LABEL_Y, hrLabel(avgMode), F_SMALL, C_DIM);
+    hrLabelAvg = avgMode;
+}
+
+// Same for the GSR label, which ends in the hand-drawn Δ (7x7 px).
+static void redrawGsrLabel(void) {
+    const char *old = gsrLabel(gsrLabelAvg);
+    eraseText(DELTA_X + 10, LABEL_Y, old, F_SMALL);
+    tftFillRect(DELTA_X + 10 + textWidth(old, F_SMALL), LABEL_Y - 7, 7, 7, C_BG);
+    int x = drawText(DELTA_X + 10, LABEL_Y, gsrLabel(avgMode), F_SMALL, C_DIM);
+    drawDelta(x, LABEL_Y, C_DIM);
+    gsrLabelAvg = avgMode;
 }
 
 // Dotted gridline: one pixel every 3 columns, starting at X_LEFT.
@@ -594,22 +619,38 @@ void screenUpdate(uint32_t loops) {
 
     if (summaryStep()) return;      // a summary step used this pass
 
-    if (slot == SLOT_HR && hrDirty) {
-        // "bpm" moves with the end of the number, so erase and redraw it too
-        if (hr > 0) snprintf(s, sizeof s, "%d", hr);
-        else        strcpy(s, "--");
-        if (strcmp(s, hrText) != 0) {
-            eraseText(HR_X + textWidth(hrText, F_BIG) + 5, VALUE_Y, "bpm", F_UNIT);
-            replaceValue(HR_X, hrText, s);
-            drawText(HR_X + textWidth(hrText, F_BIG) + 5, VALUE_Y, "bpm", F_UNIT, C_DIM);
+    if (slot == SLOT_HR && (hrDirty || hrLabelAvg != avgMode)) {
+        if (hrLabelAvg != avgMode) {
+            redrawHrLabel();        // label this second, value next second
+        } else {
+            // "bpm" moves with the end of the number, so erase and redraw it too
+            if (avgMode) {          // results: average change from rest, "+6"
+                if (sum.haveHr) snprintf(s, sizeof s, "%+d", sum.hrChange);
+                else            strcpy(s, "--");
+            }
+            else if (hr > 0) snprintf(s, sizeof s, "%d", hr);
+            else             strcpy(s, "--");
+            if (strcmp(s, hrText) != 0) {
+                eraseText(HR_X + textWidth(hrText, F_BIG) + 5, VALUE_Y, "bpm", F_UNIT);
+                replaceValue(HR_X, hrText, s);
+                drawText(HR_X + textWidth(hrText, F_BIG) + 5, VALUE_Y, "bpm", F_UNIT, C_DIM);
+            }
+            hrDirty = 0;
         }
-        hrDirty = 0;
     }
-    else if (slot == SLOT_DELTA && deltaDirty) {
-        if (!showValues()) strcpy(s, "--");
-        else                snprintf(s, sizeof s, "%+d", delta);   // "+123", "-40", "+0"
-        if (strcmp(s, deltaText) != 0) replaceValue(DELTA_X, deltaText, s);
-        deltaDirty = 0;
+    else if (slot == SLOT_DELTA && (deltaDirty || gsrLabelAvg != avgMode)) {
+        if (gsrLabelAvg != avgMode) {
+            redrawGsrLabel();       // label this second, value next second
+        } else {
+            if (avgMode) {          // results: average delta over questioning
+                if (sum.haveGsr) snprintf(s, sizeof s, "%+d", sum.gsrAvg);
+                else             strcpy(s, "--");
+            }
+            else if (!showValues()) strcpy(s, "--");
+            else                    snprintf(s, sizeof s, "%+d", delta);   // "+123", "-40", "+0"
+            if (strcmp(s, deltaText) != 0) replaceValue(DELTA_X, deltaText, s);
+            deltaDirty = 0;
+        }
     }
     else if (slot == SLOT_SCR && scrDirty) {
         snprintf(s, sizeof s, "%d", scrCount);
@@ -635,9 +676,17 @@ void screenShowSummary(const ScreenSummary *s) {
     sumState = SUM_CLEAR_SHOW;
     sumRow   = SUM_TOP;
     sumLine  = 0;
+    avgMode    = 1;                 // HR and GSR columns switch to the averages
+    hrDirty    = 1;
+    deltaDirty = 1;
 }
 
 void screenHideSummary(void) {
+    if (avgMode) {                  // back to the live HR and GSR values
+        avgMode    = 0;
+        hrDirty    = 1;
+        deltaDirty = 1;
+    }
     if (sumState == SUM_NONE) return;
     sumState = SUM_CLEAR_HIDE;
     sumRow   = SUM_TOP;
