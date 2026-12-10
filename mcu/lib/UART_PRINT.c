@@ -3,9 +3,7 @@
 // 11/29/2026
 //
 // printf over USART2 (task 2A). See UART_PRINT.h.
-//
-// Budget: one "P,red,ir" line is ~16 characters = 1.4 ms at 115200 baud, so
-// even with the GSR line it fits easily in the 10 ms loop.
+// One "P,red,ir" line takes about 1.4 ms at 115200 baud, so it fits in the 10 ms loop.
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -20,7 +18,7 @@ void initUARTPrint(void) {
 
 int uartPutchar(int c) {
     if (!uart) return c;              // not initialized yet: drop it
-    if (c == '\n') sendChar(uart, '\r');   // so serial terminals start a new line
+    if (c == '\n') sendChar(uart, '\r');   // terminals need \r\n
     sendChar(uart, (char) c);
     return c;
 }

@@ -5,31 +5,18 @@
 //
 // Session flow and buttons (task 4B).
 //
-//   IDLE --Start--> CALIBRATE (30 s) --> QUESTION (2 min) --> DONE --Start--> CALIBRATE ...
-//     ^                  |                    |                 |
-//     +------Reset-------+--------------------+-----------------+
+//   IDLE -Start-> CALIBRATE (30 s) -> QUESTION (2 min) -> DONE -Start-> CALIBRATE
+//   Reset goes back to IDLE from any state. Start is ignored during a run.
 //
-//   Start is ignored while calibrating or questioning (Reset aborts a run).
-//   Reset from any state goes back to IDLE; main.c clears the baselines.
+// QUESTION is 6 slots of 20 s. Question 1 is a warm-up (people react to the
+// first question no matter what), questions 2-6 are the real ones.
+// sessionStep() runs once per 10 ms pass and returns what changed, so main.c
+// handles the hardware side in one place.
 //
-// QUESTION is split into SESSION_NUM_Q slots of 20 s. Question 1 is a
-// warm-up (people react to the first question whatever it is), questions
-// 2..6 are the real ones. SESSION_EV_QUESTION_START starts question 1 and
-// SESSION_EV_NEXT_QUESTION starts each of questions 2..6.
+// Response for each question: the biggest rise or drop in filtered GSR from
+// 1 to 10 s after it's asked, as a percent of the level when it was asked.
 //
-// sessionStep() is called once per 10 ms loop pass and returns what changed,
-// so main.c does the hardware side (CAL pin, screen, prints) in one place.
-//
-// Buttons: buttonPressed() debounces one active-low button read once per
-// pass. It needs BUTTON_STABLE equal reads in a row before it believes a new
-// level, and returns 1 once per press (on the falling edge).
-//
-// Responses: for each question, the filtered GSR when the question was asked
-// (start) and the highest and lowest filtered GSR from RESP_WIN_START to
-// RESP_WIN_END after it. The response is whichever of (highest - start) and
-// (lowest - start) is bigger, as a percent of start, so a drop is negative.
-//
-// No hardware access, so this builds on a laptop too (mcu/test/test_session.c).
+// No hardware access, so it builds on a laptop (mcu/test/test_session.c).
 
 #ifndef SESSION_H
 #define SESSION_H
@@ -47,13 +34,11 @@
 #define SESSION_SLOT_TICKS     (SESSION_QUESTION_TICKS / SESSION_NUM_Q)   // 20 s each
 #define BUTTON_STABLE          3                          // 3 passes = 30 ms debounce
 
-// Response window, in passes after the question starts (SCRs start 1-5 s
-// after a question and peak a few seconds later)
+// Response window after the question starts (SCRs start 1-5 s after)
 #define RESP_WIN_START         (1 * 1000 / SESSION_TICK_MS)     // 1 s
 #define RESP_WIN_END           (10 * 1000 / SESSION_TICK_MS)    // 10 s
 
-// The biggest response must be at least NUM/DEN times the runner-up
-// (5/4 = 25 % bigger), otherwise the result is "too close"
+// Biggest response has to be 5/4 of the runner-up, otherwise it's "too close"
 #define RESP_LEAD_NUM          5
 #define RESP_LEAD_DEN          4
 
@@ -128,8 +113,10 @@ int sessionSlotSecondsLeft(const Session *s);
 /* Starts released. */
 void buttonInit(Button *b);
 
-/* raw: the pin read this pass (0 = pressed, active low).
- *    -- return: 1 on the pass the debounced level goes from released to pressed */
+/* Debounces one active-low button, read once per pass (needs BUTTON_STABLE
+ * equal reads in a row).
+ *    -- raw: the pin read this pass (0 = pressed)
+ *    -- return: 1 on the pass it becomes pressed */
 int buttonPressed(Button *b, int raw);
 
 /* Clears every question. Call when questioning starts. */

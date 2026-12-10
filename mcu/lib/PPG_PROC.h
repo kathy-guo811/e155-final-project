@@ -3,22 +3,15 @@
 // 11/29/2026
 //
 // PPG beat detection, heart rate and beat intervals (task 2B).
-// Port of PPGProcessor in mcu/script/ppg_model.py. Change both together.
+// C version of PPGProcessor in mcu/script/ppg_model.py, so change both together.
 //
-// Feed ppgProcess() one MAX30102 IR sample every 10 ms (100 Hz):
-//   1. IR < PPG_FINGER_MIN: no finger -> reset and return
-//   2. subtract the first sample, negate (raw DIPS at each beat)
-//   3. band-pass 0.5-4 Hz (2nd-order Butterworth, two biquads)
-//   4. envelope follows the peaks and decays; threshold = env / 2
-//   5. above threshold -> track the max; back below -> the max is a beat
-//   6. refractory = max(300 ms, half the average IBI), skips the dicrotic notch
-//   7. IBI kept if 300-2000 ms and within 0.7-1.3x the median of recent IBIs
-//      (a missed faint beat makes an IBI twice as long; rejected IBIs are
-//      reported as 0 and not stored; 3 rejections in a row clear the history
-//      in case HR really changed). HR = 60000 / median of the last 5 IBIs.
+// ppgProcess() takes one IR sample every 10 ms. It flips the signal (raw IR
+// dips at each beat), band-passes it (0.5-4 Hz), and finds peaks above
+// PPG_THR_FRAC of a decaying envelope. The time between peaks is the IBI.
+// IBIs that don't fit the recent rhythm are reported as 0 and not kept.
+// HR = 60000 / median of the last 5 IBIs.
 //
-// No hardware access, so the same file also builds on a laptop
-// (mcu/test/test_ppg_proc.c).
+// No hardware access, so it also builds on a laptop (mcu/test/test_ppg_proc.c).
 
 #ifndef PPG_PROC_H
 #define PPG_PROC_H
@@ -34,9 +27,9 @@
 #define PPG_FINGER_MIN    50000    // IR counts; below this nothing is on the sensor
 #define PPG_WARMUP        200      // samples (2 s) for the filter to settle
 #define PPG_ENV_DECAY     0.995f   // per sample (time constant 2 s)
-#define PPG_THR_FRAC      0.35f    // real beats vary a lot in height
+#define PPG_THR_FRAC      0.35f    // threshold = this x envelope
 #define PPG_MIN_THR       30.0f    // filtered counts
-#define PPG_REFRACT_MIN   30       // samples (300 ms)
+#define PPG_REFRACT_MIN   30       // samples (300 ms), skips the dicrotic notch
 #define PPG_IBI_MIN_MS    300      // 200 bpm
 #define PPG_IBI_MAX_MS    2000     // 30 bpm
 #define PPG_HR_AVG        5        // HR = median of this many IBIs

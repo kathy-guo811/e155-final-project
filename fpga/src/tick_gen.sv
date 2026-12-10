@@ -1,10 +1,11 @@
-// tick_gen.sv — one-cycle pulse every PERIOD clocks.
-// 12 MHz / 375,000 = 32 Hz exactly. In single-shot mode this tick, not the
-// ADS1118 DR field, sets the sample rate.
-// A 19-bit counter covers 0..524,287, so 375,000 fits.
+// tick_gen.sv
+// Ishita Raje and Kathy Guo
+// E155 MicroPs Final Project, Fall 2026
+//
+// Outputs a 1-cycle pulse every PERIOD clocks; this tick sets the 32 Hz sample rate.
 module tick_gen #(
-    parameter int PERIOD = 375_000,
-    parameter int W      = $clog2(PERIOD)
+    parameter int PERIOD = 375_000,          // 12 MHz / 375,000 = 32 Hz
+    parameter int W      = $clog2(PERIOD)    // counter width
 ) (
     input  logic clk,
     input  logic rst_n,

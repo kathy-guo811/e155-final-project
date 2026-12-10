@@ -1,17 +1,16 @@
-// STM32F401RE_RCC.c
+// STM32L432KC_RCC.c
 // Source code for RCC functions
 
 #include "STM32L432KC_RCC.h"
 
 void configurePLL(void) {
    // Set clock to 80 MHz
-   // Output freq = (src_clk) * (N/M) / P
-   // (4 MHz) * (80/2) * 2  = 80 MHz
-   // M:, N:, P:
-   // Use HSI as PLLSRC
+   // Output freq = (src_clk) * (N/M) / R
+   // (4 MHz) * (80/2) / 2 = 80 MHz
+   // Use MSI as PLLSRC
 
    RCC->CR &= ~_FLD2VAL(RCC_CR_PLLON, RCC->CR); // Turn off PLL
-   while (_FLD2VAL(RCC_CR_PLLRDY, 1) != 0); // Wait till PLL is unlocked (e.g., off)
+   while (_FLD2VAL(RCC_CR_PLLRDY, 1) != 0); // Wait till PLL is unlocked (i.e., off)
 
    // Load configuration
    RCC->PLLCFGR |= _VAL2FLD(RCC_PLLCFGR_PLLSRC, RCC_PLLCFGR_PLLSRC_MSI);

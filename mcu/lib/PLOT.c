@@ -45,22 +45,19 @@ static int valueToRow(Plot *p, float value, float scale) {
 void plotAddSample(Plot *p, float value, float scale) {
     int y = valueToRow(p, value, scale);
 
-    // 1. Erase the column PLOT_GAP ahead, so there is always a blank gap in
-    //    front of the cursor (the columns in between were erased earlier).
+    // erase the column PLOT_GAP ahead to keep a blank gap in front
     int ahead = p->x + PLOT_GAP;
     if (ahead > PLOT_X_LAST) ahead = ahead - PLOT_X_LAST + PLOT_X_FIRST - 1;   // wrap
     tftFillRect(ahead, TRACE_TOP(p), 1, TRACE_H(p), BLACK);
 
-    // 2. Draw a vertical line from the previous point to this one so steep
-    //    parts have no gaps. +2 makes the trace 2 pixels thick.
-    //    (This column is already blank: it was the "ahead" column 4 samples ago.)
+    // line from the previous point so steep parts have no gaps (+2 = 2 px thick)
     int top    = (y < p->prev_y) ? y : p->prev_y;
     int bottom = (y < p->prev_y) ? p->prev_y : y;
     int h = bottom - top + 2;
     if (top + h - 1 > TRACE_BOTTOM(p)) h = TRACE_BOTTOM(p) - top + 1;   // stay inside
     tftFillRect(p->x, top, 1, h, p->color);
 
-    // 3. Move right, wrapping at the edge
+    // move right, wrap at the edge
     p->prev_y = y;
     p->x++;
     if (p->x > PLOT_X_LAST) p->x = PLOT_X_FIRST;

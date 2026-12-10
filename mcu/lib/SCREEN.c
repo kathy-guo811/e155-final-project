@@ -8,13 +8,7 @@
 //             average HR change and GSR delta on the results 12/8/2026)
 //
 // The polygraph screen (task 3B). See SCREEN.h for the layout.
-//
-// Everything is drawn with the ILI9488 driver (tftFillRect and friends).
-// Text uses 1-bit Fira Sans fonts (fonts/*.h): each horizontal run of "on"
-// pixels in a letter is one 1-pixel-tall tftFillRect, and the background
-// behind the letters is not touched.
-//
-// Text positions are BASELINES (the line the letters sit on), not top-left.
+// Text uses the Fira Sans fonts in fonts/, and text y positions are baselines.
 
 #include <stdio.h>
 #include <string.h>
@@ -38,17 +32,17 @@
 #define F_SCORE  (&FiraSans_SemiBold28pt7b)   // score percent
 #define F_BIG    (&FiraSans_SemiBold36pt7b)   // metric values
 
-// 0xRRGGBB like ILI9488.h. C_ prefix so they don't clash with RED/GREEN there.
-#define C_BG     0x080C16   //   8,  12,  22
-#define C_TEXT   0xEBF0F8   // 235, 240, 248
-#define C_DIM    0x768296   // 118, 130, 150
-#define C_LINE   0x1E2636   //  30,  38,  54
-#define C_TRACK  0x1C2434   //  28,  36,  52
-#define C_SKY    0x6EB4FF   // 110, 180, 255   GSR
-#define C_ROSE   0xFF78A0   // 255, 120, 160   PPG
-#define C_GREEN  0x46CD6E   //  70, 205, 110
-#define C_AMBER  0xFFBE5A   // 255, 190,  90
-#define C_RED    0xFF5046   // 255,  80,  70
+// C_ so they don't clash with the colors in ILI9488.h
+#define C_BG     0x080C16
+#define C_TEXT   0xEBF0F8
+#define C_DIM    0x768296
+#define C_LINE   0x1E2636
+#define C_TRACK  0x1C2434
+#define C_SKY    0x6EB4FF   // GSR
+#define C_ROSE   0xFF78A0   // PPG
+#define C_GREEN  0x46CD6E
+#define C_AMBER  0xFFBE5A
+#define C_RED    0xFF5046
 
 #define X_LEFT       14     // first content column
 #define X_RIGHT      465    // last content column
@@ -81,8 +75,7 @@
 #define BAR_W        300
 #define BAR_H        6
 
-// GSR plot scaling (ADC codes). The plot is centered on a slow running
-// average of the signal, and scaled to the biggest recent swing.
+// GSR plot: centered on a slow running average, scaled to the biggest recent swing
 #define GSR_CENTER_ALPHA  (1.0f / 256)   // running average, about 8 s at 32 Hz
 #define GSR_ENV_DECAY     0.995f         // per sample, about 6 s at 32 Hz
 #define GSR_MIN_SCALE     50.0f          // codes; small noise is not blown up
@@ -90,8 +83,7 @@
 // PPG plot: same minimum as the beat threshold in PPG_PROC.h
 #define PPG_MIN_SCALE     30.0f
 
-// Redraw slots: each item may redraw once per 100 passes (1 s), and they are
-// spread out so two never land in the same pass.
+// Which pass (out of every 100) each item can redraw on, so they never overlap
 #define SLOT_HR      0
 #define SLOT_DELTA   20
 #define SLOT_SCR     40
@@ -114,8 +106,7 @@ typedef struct {
 
 static Trace gsrTrace, ppgTrace;
 
-// End-of-session results over the plot area (rows SUM_TOP..SUM_BOTTOM).
-// Drawn and erased in small steps from screenUpdate so no pass runs long.
+// End-of-session results over the plot area, drawn and erased a bit per pass
 #define SUM_TOP        28
 #define SUM_BOTTOM     208
 #define SUM_ROWS_STEP  4       // rows cleared per pass (~4 ms at 10 MHz SPI)
@@ -155,7 +146,7 @@ static int     phaseSeconds = 0; static int statusDirty = 1;   // countdown, 0 =
 static int     question = 0;                                   // 1..6 while questioning, 0 = none
 static int     avgMode = 0;      // 1 while the results show: HR and GSR columns show averages
 static int     hrLabelAvg  = 0;  // which HR label is on screen (1 = "Avg HR change")
-static int     gsrLabelAvg = 0;  // which GSR label is on screen (1 = "Avg GSR Δ")
+static int     gsrLabelAvg = 0;  // which GSR label is on screen (1 = "Avg GSR")
 static int     score = -1;       static int scoreDirty = 1;    // -1 = no score yet
 
 // Text currently on screen, so it can be compared and erased
@@ -190,8 +181,7 @@ static int textWidth(const char *s, const GFXfont *f) {
     return w;
 }
 
-// Draws one glyph with its cursor at (x, baseline). Only the "on" pixels are
-// drawn: each run of 1 bits in a row becomes one tftFillRect.
+// Draws one glyph at (x, baseline), one tftFillRect per run of "on" pixels
 static void drawGlyph(int x, int baseline, const GFXfont *f, const GFXglyph *g,
                       uint32_t color) {
     const uint8_t *bits = f->bitmap + g->bitmapOffset;
@@ -228,8 +218,7 @@ static int drawText(int x, int baseline, const char *s, const GFXfont *f,
     return x;
 }
 
-// Fills the bounding box of a string that was drawn at (x, baseline) with
-// the background, which removes every pixel it drew.
+// Erases a string drawn at (x, baseline) by filling its bounding box
 static void eraseText(int x, int baseline, const char *s, const GFXfont *f) {
     int x0 = 10000, x1 = -10000, y0 = 10000, y1 = -10000;
     for (; *s; s++) {
@@ -264,9 +253,7 @@ static void replaceValue(int x, char *old, const char *s) {
 // Shapes
 ///////////////////////////////////////////////////////////////////////////////
 
-// Filled circle of diameter d with its bounding box's top-left at (x, y).
-// For each row, skip columns from the left until the pixel center is inside
-// the circle; the row is symmetric, so the run is d - 2*skip wide.
+// Filled circle of diameter d, top-left of its box at (x, y).
 // Distances are in half pixels so pixel centers are whole numbers.
 static void fillCircle(int x, int y, int d, uint32_t color) {
     for (int row = 0; row < d; row++) {
@@ -277,8 +264,7 @@ static void fillCircle(int x, int y, int d, uint32_t color) {
     }
 }
 
-// Outlined triangle 7 px wide and 7 px tall, standing on the baseline.
-// Used for the "Δ" in "GSR Δ" (not in the font).
+// 7x7 triangle for the delta symbol (the font doesn't have it)
 static void drawDelta(int x, int baseline, uint32_t color) {
     int top = baseline - 7;
     for (int r = 0; r < 6; r++) {               // left and right sides
@@ -291,16 +277,16 @@ static void drawDelta(int x, int baseline, uint32_t color) {
 
 // HR and GSR column labels: live or averages (while the results show)
 static const char *hrLabel(int avg)  { return avg ? "Avg HR change" : "Heart rate"; }
-static const char *gsrLabel(int avg) { return avg ? "Avg GSR " : "GSR "; }   // + Δ
+static const char *gsrLabel(int avg) { return avg ? "Avg GSR " : "GSR "; }   // + delta
 
-// Swaps the HR label to match avgMode: erase the old one, draw the new one.
+// Swaps the HR label to match avgMode
 static void redrawHrLabel(void) {
     eraseText(HR_X + 10, LABEL_Y, hrLabel(hrLabelAvg), F_SMALL);
     drawText(HR_X + 10, LABEL_Y, hrLabel(avgMode), F_SMALL, C_DIM);
     hrLabelAvg = avgMode;
 }
 
-// Same for the GSR label, which ends in the hand-drawn Δ (7x7 px).
+// Same for the GSR label (plus the delta triangle)
 static void redrawGsrLabel(void) {
     const char *old = gsrLabel(gsrLabelAvg);
     eraseText(DELTA_X + 10, LABEL_Y, old, F_SMALL);
@@ -343,10 +329,9 @@ static void eraseColumn(Trace *t, int x) {
     }
 }
 
-// Adds one sample. value = 0 is the middle of the plot, value = scale is the
-// top edge, -scale the bottom edge; anything beyond is cut off at the edge.
+// Adds one sample: 0 is the middle, +scale the top, -scale the bottom
 static void tracePush(Trace *t, float value, float scale) {
-    // 1. Average perCol samples into one column
+    // average perCol samples into one column
     t->sum += value;
     t->count++;
     if (t->count < t->perCol) return;
@@ -354,8 +339,7 @@ static void tracePush(Trace *t, float value, float scale) {
     t->sum   = 0;
     t->count = 0;
 
-    // 2. Value -> row. The trace is 2 px tall, so its top row can go down
-    //    to bottom - 1 at most.
+    // value to row (trace is 2 px tall, so stop at bottom - 1)
     int lowest = t->bottom - 1;
     int middle = (t->top + lowest) / 2;
     int half   = (lowest - t->top) / 2;
@@ -364,23 +348,19 @@ static void tracePush(Trace *t, float value, float scale) {
     if (y < t->top) y = t->top;
     if (y > lowest) y = lowest;
 
-    // 3. Erase the column GAP ahead of the cursor. One column per point keeps
-    //    a GAP-wide blank strip moving in front of the trace (the columns in
-    //    between were erased by the previous points).
+    // erase the column GAP ahead to keep a blank strip in front of the trace
     int ahead = t->x + GAP;
     if (ahead > X_RIGHT) ahead -= CONTENT_W;        // wrap
     eraseColumn(t, ahead);
 
-    // 4. Connect the previous point to this one: a 2-px-wide bar from the
-    //    old row to the new row (+2 makes flat parts 2 px tall). Column x+1
-    //    is inside the blank strip, so drawing there is safe.
+    // connect to the previous point with a 2 px wide bar
     if (t->prevY < 0) t->prevY = y;                 // very first point
     int top = (y < t->prevY) ? y : t->prevY;
     int h   = ((y < t->prevY) ? t->prevY - y : y - t->prevY) + 2;
     int w   = (t->x < X_RIGHT) ? 2 : 1;             // stay inside the plot
     tftFillRect(t->x, top, w, h, t->color);
 
-    // 5. Move right, wrapping at the edge
+    // move right, wrap at the edge
     t->prevY = y;
     t->x++;
     if (t->x > X_RIGHT) t->x = X_LEFT;
@@ -397,8 +377,7 @@ static uint32_t mixChannel(uint32_t a, uint32_t b, int shift, int num, int den) 
     return (uint32_t) (ca + (cb - ca) * num / den);
 }
 
-// grad(t) with t = num / den: green -> amber over the first half,
-// amber -> red over the second half.
+// Color at num/den along the bar: green to amber to red
 static uint32_t gradColor(int num, int den) {
     uint32_t a, b;
     if (2 * num <= den) { a = C_GREEN; b = C_AMBER; num = 2 * num; }
@@ -408,8 +387,7 @@ static uint32_t gradColor(int num, int den) {
          |  mixChannel(a, b, 0,  num, den);
 }
 
-// Changes the bar to show `fill` colored columns. Only the columns between
-// the old and new fill are redrawn.
+// Sets how many bar columns are colored, only redrawing the ones that change
 static void setBarFill(int fill) {
     if (fill > barFill) {
         for (int i = barFill; i < fill; i++)        // grow: gradient colors
@@ -420,10 +398,8 @@ static void setBarFill(int fill) {
     barFill = fill;
 }
 
-// Redraws the score row. Idle, calibrating or no score yet: empty bar and "--".
-// Otherwise: bar fill = 300 * score / 100 = 3 * score, percent in grad color.
-// The old text is erased first because "100%" reaches over the right end of
-// the bar; setBarFill then repairs those bar columns before the new text.
+// Redraws the score row ("--" and an empty bar until there's a score).
+// Erase the old text first since "100%" overlaps the end of the bar.
 static void drawScore(void) {
     char     s[6];
     int      fill;
@@ -448,13 +424,8 @@ static void drawScore(void) {
 // Status (top right)
 ///////////////////////////////////////////////////////////////////////////////
 
-// Redraws the status, right-aligned so it ends at X_END, with an 8 px dot
-// 12 px left of the text:
-//   idle         "Press Start"          dim
-//   calibrating  "Calibrating · 18 s"   amber dot
-//   questioning  "Question 3 · 12 s"    green ("Live" if no question number)
-//   done         "Done"                 sky blue
-// The · is a 2x2 square between two spaces.
+// Redraws the status in the top right with a colored dot in front.
+// The countdown separator is a 2x2 square.
 static void drawStatus(void) {
     tftFillRect(statusLeft, 8, X_END + 1 - statusLeft, 18, C_BG);   // erase old
 
@@ -473,7 +444,7 @@ static void drawStatus(void) {
     }
 
     char num[8] = "";
-    int  numW   = 0;                          // " · N s" width, 0 if no countdown
+    int  numW   = 0;                          // countdown width, 0 if none
     if (phaseSeconds > 0 && (phase == SCREEN_CAL || phase == SCREEN_LIVE)) {
         snprintf(num, sizeof num, " %d s", phaseSeconds);
         numW = textWidth(" ", F_LABEL) + 2 + textWidth(num, F_LABEL);
@@ -717,9 +688,8 @@ static int resBarHeight(int pct) {
     return h;
 }
 
-// Works out the scale so the biggest rise reaches RES_TOP and the biggest
-// drop reaches RES_BOTTOM, with the zero line in between. With no drops the
-// zero line is at the bottom, so the tallest bar uses the whole height.
+// Scales the bars so the biggest rise reaches RES_TOP and the biggest drop
+// reaches RES_BOTTOM
 static void resLayout(void) {
     int maxUp = 0, maxDown = 0;
     for (int i = 0; i < SCREEN_NUM_Q; i++) {
@@ -732,8 +702,7 @@ static void resLayout(void) {
     resZeroY = RES_TOP + RES_H * maxUp / resRange;
 }
 
-// Draws piece `chunk` (0..RES_CHUNKS-1) of question i's bar. Rises go up from
-// the row above the zero line, drops go down from the row below it.
+// Draws one piece of question i's bar (rises go up, drops go down)
 static void resBarChunk(int i, int chunk) {
     if (!sum.valid[i]) return;
     int h = resBarHeight(sum.pct[i]);
@@ -747,8 +716,7 @@ static void resBarChunk(int i, int chunk) {
     tftFillRect(x, y, RES_BAR_W, rows, resBarColor(i));
 }
 
-// Draws question i's value ("+19%", above a rise, below a drop) and its name
-// ("Q1 warm-up", "Q2", ...) under the bar area.
+// Draws question i's percent next to its bar and its name underneath
 static void resLabels(int i) {
     char v[16];
     int  y;

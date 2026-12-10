@@ -2,9 +2,8 @@
 // Kathy Guo
 // 11/29/2026
 //
-// PPG beat detection (task 2B). See PPG_PROC.h for the steps.
-// Floats are fine here: the STM32L432 has a hardware FPU, and this runs
-// 100 times a second.
+// PPG beat detection (task 2B). See PPG_PROC.h.
+// Uses floats since the STM32L432 has an FPU.
 
 #include <math.h>
 #include "PPG_PROC.h"
@@ -34,9 +33,7 @@ static float bandpass(PpgProc *p, float x) {
     return x;
 }
 
-// Median of the newest k IBIs in the ring buffer (1 <= k <= PPG_IBI_HIST).
-// Copies them out, sorts the copy (insertion sort, k is at most 8), and takes
-// the middle one, or the mean of the two middle ones when k is even.
+// Median of the newest k IBIs (sorts a copy, k is at most 8)
 static float medianRecentIbi(const PpgProc *p, int k) {
     uint16_t v[PPG_IBI_HIST];
     for (int i = 0; i < k; i++) {
@@ -66,25 +63,25 @@ static uint32_t refractory(const PpgProc *p) {
 }
 
 int ppgProcess(PpgProc *p, uint32_t raw, PpgBeat *beat) {
-    // 1. no finger: start over (filter, offset and beat history)
+    // no finger: start over
     if (raw < PPG_FINGER_MIN) {
         if (p->finger || p->n) ppgReset(p);
         return 0;
     }
     p->finger = 1;
 
-    // 2. remove the DC level and flip so beats point up
+    // remove the DC level and flip so beats point up
     if (!p->have_offset) {
         p->offset = (float) raw;
         p->have_offset = 1;
     }
     uint32_t idx = p->n++;
 
-    // 3. band-pass
+    // band-pass
     float y = bandpass(p, -((float) raw - p->offset));
     p->y = y;
 
-    // 4. envelope and threshold
+    // envelope and threshold
     p->env *= PPG_ENV_DECAY;
     if (y > p->env) p->env = y;
     float thr = PPG_THR_FRAC * p->env;
@@ -92,7 +89,7 @@ int ppgProcess(PpgProc *p, uint32_t raw, PpgBeat *beat) {
 
     if (idx < PPG_WARMUP) return 0;
 
-    // 5. peak search
+    // peak search
     if (!p->in_peak) {
         int ok = !p->have_last || (idx - p->last_beat) >= refractory(p);
         if (y > thr && ok) {
@@ -109,7 +106,7 @@ int ppgProcess(PpgProc *p, uint32_t raw, PpgBeat *beat) {
     }
     if (y >= thr) return 0;
 
-    // y fell back below the threshold: the peak is over, pk_idx is the beat
+    // back below the threshold: pk_idx is the beat
     p->in_peak = 0;
     uint32_t ibi = 0;
     if (p->have_last) {
@@ -129,7 +126,7 @@ int ppgProcess(PpgProc *p, uint32_t raw, PpgBeat *beat) {
         } else {
             ibi = 0;   // missed/extra beat or a gap: not a real IBI
             if (++p->rejects >= PPG_MAX_REJECTS) {
-                // that many misfits in a row: HR really changed, start over
+                // HR probably really changed, start over
                 p->ibi_count = 0;
                 p->ibi_head  = 0;
                 p->rejects   = 0;

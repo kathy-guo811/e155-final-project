@@ -2,31 +2,17 @@
 // Kathy Guo
 // 12/5/2026
 //
-// Physiological response score (task 4C): how far the participant has moved
-// away from their own resting baseline, 0..100.
+// Physiological response score (task 4C): 0-100, how far the person has moved
+// from their own resting baseline.
 //
-// Calibration (30 s): collects
-//   heart rate     mean and SD of the HR at each beat
-//   RMSSD          mean of the pulse-rate variability at each beat
-//   GSR            SD of the filtered GSR (the FPGA already gives delta =
-//                  filtered - its own baseline, so only the spread is needed)
+// Calibration records the resting HR (mean and SD), RMSSD, and the spread of
+// the filtered GSR. While questioning, four parts (each 0-1) are combined with
+// weights: HR rise, HRV drop, GSR level, and recent SCRs. Only increases count.
+// A part with no data (no finger, no FPGA frames) is left out and the other
+// weights are rescaled. The result is smoothed over about 1 s.
 //
-// Questioning: four parts, each 0..1, combined with weights:
-//   HR rise     (hr - hr_base) / max(hr_sd, SCORE_HR_SD_MIN) / SCORE_HR_Z_FULL
-//   HRV drop    (rmssd_base - rmssd) / rmssd_base / SCORE_HRV_DROP_FULL
-//   GSR level   GSR_SIGN * delta / max(SCORE_GSR_SD_FULL * gsr_sd, SCORE_GSR_MIN_RANGE)
-//   SCR events  each new SCR from the FPGA adds scr_amp / SCORE_SCR_AMP_FULL,
-//               and the sum decays with a 5 s time constant
-//   Only rises count (a calmer-than-baseline heart rate is just 0).
-//   A part whose input is missing (no finger, no FPGA frames, too few beats
-//   during calibration) is left out and the remaining weights are rescaled,
-//   so the score still works with only one sensor.
-//
-// The result is smoothed (1 s time constant) so the bar doesn't jump.
-//
-// All the constants are starting points: tune them on recorded sessions
-// (Phase 5). No hardware access, so this builds on a laptop
-// (mcu/test/test_score.c).
+// The constants are starting points to tune on recorded sessions (Phase 5).
+// No hardware access, so it builds on a laptop.
 
 #ifndef SCORE_H
 #define SCORE_H
@@ -44,16 +30,15 @@
 #define SCORE_W_SCR         0.30f
 
 // Heart rate
-#define SCORE_HR_SD_MIN     3.0f     // bpm; a very steady baseline isn't over-sensitive
+#define SCORE_HR_SD_MIN     3.0f     // bpm; floor so a steady baseline isn't too sensitive
 #define SCORE_HR_Z_FULL     4.0f     // SDs above baseline for a full HR part (12 bpm at the floor)
 #define SCORE_HRV_DROP_FULL 0.5f     // RMSSD 50 % below baseline = full HRV part
 
-// GSR (ADC codes, 125 uV each). +1 if more sweat makes the filtered value go
-// UP, which is what the FPGA's SCR detector assumes. If your sensor reads the
-// other way, flip this AND the slope test in gsr_features.sv.
+// GSR (ADC codes, 62.5 uV each). +1 if more sweat makes the filtered value go
+// up (what gsr_features.sv assumes). If not, flip this and the slope test there.
 #define SCORE_GSR_SIGN      1
 #define SCORE_GSR_SD_FULL   5.0f     // resting SDs above baseline for a full GSR part
-#define SCORE_GSR_MIN_RANGE 400.0f   // codes (50 mV); floor for the full-scale delta
+#define SCORE_GSR_MIN_RANGE 400.0f   // codes (25 mV); floor for the full-scale delta
 #define SCORE_SCR_AMP_FULL  400.0f   // codes; an SCR this big adds a full SCR part
 #define SCORE_SCR_DECAY     0.998f   // per 10 ms pass (5 s time constant)
 

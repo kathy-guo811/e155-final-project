@@ -1,12 +1,6 @@
 """Generate test vectors for gsr_filter.sv.
 
-Makes a synthetic noisy GSR signal (32 Hz, codes at 62.5 uV/LSB), runs it
-through a bit-exact Python copy of the FPGA filter, and writes:
-
-  filter_in.hex        one 16-bit two's-complement sample per line
-  filter_expected.hex  expected filter output for each input
-  filter_vectors.png   plot of input vs expected output
-
+Writes filter_in.hex, filter_expected.hex and filter_vectors.png to OUTPUT_DIR.
 Usage:  python3 gen_filter_vectors.py OUTPUT_DIR
 """
 import sys
@@ -15,30 +9,27 @@ from pathlib import Path
 import numpy as np
 
 FS = 32          # samples per second
-LSB = 62.5e-6    # volts per code (PGA +/-2.048 V)
+LSB = 62.5e-6    # volts per code
 K = 3            # must match gsr_filter's K
-N = 1024         # number of samples (32 s)
+N = 1024         # samples (32 s)
 
 
 def make_signal(seed=155):
+    """Builds a fake noisy GSR signal and turns it into 16-bit ADC codes."""
     rng = np.random.default_rng(seed)
     t = np.arange(N) / FS
-    v = 0.50 + 0.002 * t                              # 0.5 V baseline, slow drift
-    for onset, amp in [(8.0, 0.12), (20.0, 0.06)]:    # two SCRs (seconds, volts)
+    v = 0.50 + 0.002 * t                              # baseline + drift
+    for onset, amp in [(8.0, 0.12), (20.0, 0.06)]:    # two skin responses
         tt = np.clip(t - onset, 0, None)
         v += amp * (1 - np.exp(-tt / 0.5)) * np.exp(-tt / 4.0)
-    v += rng.normal(0, 0.002, N)                      # ~2 mV RMS noise (32 codes)
-    v[[300, 650]] += 0.03                             # two motion-artifact spikes
+    v += rng.normal(0, 0.002, N)                      # noise
+    v[[300, 650]] += 0.03                             # motion spikes
     codes = np.round(v / LSB).astype(int)
     return np.clip(codes, -32768, 32767)
 
 
 def iir_filter(x, k=K):
-    """Bit-exact model of gsr_filter.sv.
-
-    Python's >> on negative ints is an arithmetic (floor) shift, the same as
-    SystemVerilog's >>> on a signed value, so this matches the hardware.
-    """
+    """Runs the samples through an exact copy of the FPGA filter (Python >> matches SV >>>)."""
     y = []
     acc = None
     for s in x:
@@ -46,14 +37,14 @@ def iir_filter(x, k=K):
         y.append(acc >> k)
     return np.array(y)
 
-
 def write_hex(path, values):
+    """Writes each value to a file as a 4-digit hex number, one per line."""
     with open(path, "w") as f:
         for v in values:
-            f.write(f"{int(v) & 0xFFFF:04x}\n")       # 16-bit two's complement
-
-
+            f.write(f"{int(v) & 0xFFFF:04x}\n")
+          
 def main():
+    """Makes the signal, filters it, saves the hex files, and plots both if matplotlib is installed."""
     out = Path(sys.argv[1] if len(sys.argv) > 1 else ".")
     out.mkdir(parents=True, exist_ok=True)
 
@@ -62,7 +53,6 @@ def main():
     write_hex(out / "filter_in.hex", x)
     write_hex(out / "filter_expected.hex", y)
     print(f"wrote {N} vectors to {out}/")
-
     try:
         import matplotlib
         matplotlib.use("Agg")
@@ -80,7 +70,6 @@ def main():
         print(f"wrote {out}/filter_vectors.png")
     except ImportError:
         pass
-
 
 if __name__ == "__main__":
     main()
