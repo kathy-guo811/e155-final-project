@@ -2,34 +2,21 @@
 // Kathy Guo
 // 11/16/2026
 //
-// MCU side of the FPGA → MCU link (task 1E).
+// MCU side of the FPGA to MCU link (task 1E). Every 10 ms the STM32 reads one
+// 16-byte frame from the FPGA over SPI1 (it sends dummy bytes on MOSI).
 //
-// The STM32 is the SPI master. Every 10 ms it pulls CS low, clocks out 16
-// dummy bytes on SPI1 and keeps the 16 bytes the FPGA sends back on MISO.
-//
-// SPI settings (must match fpga/src/spi_slave_tx.sv):
-//   SPI1, master, mode 0 (CPOL = 0, CPHA = 0), MSB first, 8-bit transfers
-//   SCLK = 80 MHz / 64 = 1.25 MHz  (FPGA slave tested in sim up to 2 MHz)
-//   Software chip select on PA11
+// SPI1: master, mode 0, MSB first, 80 MHz / 64 = 1.25 MHz, software CS on PA11.
+// Has to match fpga/src/spi_slave_tx.sv.
 //
 // Pins:
-//   PA5  SPI1 SCK   → FPGA sclk (P26 via SW7 switch 3)
-//   PA6  SPI1 MISO  ← FPGA miso (P27 via SW7 switch 4)
-//   PA7  SPI1 MOSI  (configured by initSPI but not connected; FPGA ignores it)
-//   PA11 GPIO       → FPGA cs_n (P20 via SW7 switch 5)
+//   PA5  SCK  -> FPGA sclk (P26, SW7 switch 3)
+//   PA6  MISO <- FPGA miso (P27, SW7 switch 4)
+//   PA7  MOSI    not connected
+//   PA11 CS   -> FPGA cs_n (P20, SW7 switch 5)
 //
-// Frame layout (byte 0 first, multi-byte fields high byte first):
-//   0      header       0b10100101
-//   1      seq          +1 every frame the FPGA sends
-//   2-3    raw          ADC code (signed)
-//   4-5    filtered     IIR output (signed)
-//   6-7    baseline     (signed)
-//   8-9    delta        filtered - baseline (signed)
-//   10     status       bit 0 new_sample, bit 1 scr_active
-//   11     scr_count
-//   12-13  scr_amp
-//   14     reserved (0)
-//   15     checksum     XOR of bytes 0-14
+// Frame (high byte first): header, seq, raw(2), filtered(2), baseline(2),
+// delta(2), status (bit 0 new sample, bit 1 SCR active), scr_count,
+// scr_amp(2), 0, checksum (XOR of bytes 0-14).
 
 #ifndef FPGA_FRAME_H
 #define FPGA_FRAME_H

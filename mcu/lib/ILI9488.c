@@ -5,12 +5,9 @@
 //
 // Driver for the 3.5" 480x320 ILI9488 TFT over SPI3. See ILI9488.h for wiring.
 //
-// How a transfer works:
-//   CS low for the whole transfer.
-//   DC low  -> the byte is a command.
-//   DC high -> the bytes are parameters or pixel data.
-//   DC may only change after the previous byte is fully sent (spi3Finish).
-//   Each pixel is 3 bytes (R, G, B) because 4-line SPI uses 18-bit color.
+// CS stays low for a whole transfer. DC low = command, DC high = parameters or
+// pixels, and DC can only change once the last byte is out (spi3Finish).
+// Each pixel is 3 bytes (R, G, B).
 
 #include "ILI9488.h"
 #include "STM32L432KC_GPIO.h"
@@ -84,8 +81,7 @@ static const uint8_t font5x7[59][7] = {
 // Delay (TIM16)
 ///////////////////////////////////////////////////////////////////////////////
 
-// TIM16 counts at 10 kHz (0.1 ms per tick). Using our own prescaler because
-// 80 MHz / 1 kHz = 80,000 does not fit in the 16-bit PSC register.
+// TIM16 at 10 kHz (80 MHz / 1 kHz doesn't fit in the 16-bit PSC)
 static void tftDelayMs(uint32_t ms) {
     TIM16->CR1 &= ~TIM_CR1_CEN;
     TIM16->PSC  = (SystemCoreClock / 10000) - 1;   // 7999 at 80 MHz
@@ -102,8 +98,7 @@ static void tftDelayMs(uint32_t ms) {
 // Low-level transfers
 ///////////////////////////////////////////////////////////////////////////////
 
-// Sends a command in the middle of a transfer (CS already low).
-// Leaves DC high so the bytes after it are parameters/data.
+// Command in the middle of a transfer (CS already low), leaves DC high after
 static void sendCommand(uint8_t cmd) {
     spi3Finish();                       // previous byte done before DC changes
     digitalWrite(TFT_DC_PIN, PIO_LOW);
@@ -126,8 +121,8 @@ void tftData(uint8_t data) {
     digitalWrite(TFT_CS_PIN, PIO_HIGH);
 }
 
-// Starts a transfer that writes pixels into the box (x0, y0) to (x1, y1),
-// left to right, top to bottom. Call sendPixel for each pixel, then endPixels.
+// Starts writing pixels into the box (x0, y0) to (x1, y1).
+// Then call sendPixel for each pixel and endPixels at the end.
 static void beginPixels(int x0, int y0, int x1, int y1) {
     digitalWrite(TFT_CS_PIN, PIO_LOW);
 
@@ -277,13 +272,7 @@ void tftDrawString(int x, int y, const char *s, uint32_t fg, uint32_t bg, int sc
 // 3A test screen
 ///////////////////////////////////////////////////////////////////////////////
 
-// Layout (matches the 3B plan):
-//   y   0- 25  title + R/G/B color check
-//   y  30-109  plot region 1 (GSR), 480 x 80
-//   y 116-195  plot region 2 (PPG), 480 x 80
-//   y 204-253  three number boxes
-//   y 262-299  score bar
-//   y 306-313  footer
+// Title and color check, two plot boxes, three number boxes, score bar, footer
 void tftTestScreen(void) {
     tftFillScreen(BLACK);
 

@@ -3,17 +3,9 @@
 // iraje@hmc.edu
 // 11/29/2026
 //
-// Sweeping waveform plot on the TFT (task 3B).
-//
-// Each new sample draws ONE column, then the cursor moves right by 1 pixel.
-// At the right edge it wraps back to the left and draws over the old trace,
-// like a heart monitor. A small blank gap just ahead of the cursor shows
-// where the newest sample is.
-//
-// The same code works for any region, so the GSR plot can use it too:
-//   Plot ppgPlot;
-//   plotInit(&ppgPlot, 116, "PPG", CYAN);
-//   ... every sample: plotAddSample(&ppgPlot, value, scale);
+// Sweeping waveform plot on the TFT (task 3B), like a heart monitor.
+// Each sample draws one column and moves right. At the edge it wraps and
+// draws over the old trace, with a small blank gap ahead of the cursor.
 
 #ifndef PLOT_H
 #define PLOT_H

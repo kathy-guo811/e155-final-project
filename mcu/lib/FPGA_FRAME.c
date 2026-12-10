@@ -2,15 +2,13 @@
 // Kathy Guo
 // 11/16/2026
 //
-// MCU side of the FPGA → MCU link (task 1E). See FPGA_FRAME.h for the
-// frame layout, pins and SPI settings.
+// MCU side of the FPGA to MCU link (task 1E). See FPGA_FRAME.h.
 
 #include "FPGA_FRAME.h"
 #include "STM32L432KC_GPIO.h"
 #include "STM32L432KC_SPI.h"
 
-// CS low → first SCLK edge. The FPGA needs ~250 ns to see CS fall and load the
-// frame. This loop is a few microseconds at 80 MHz, which is plenty.
+// wait after CS goes low (FPGA needs ~250 ns to load the frame, this is a few us)
 #define CS_SETUP_LOOPS 100
 
 static void shortDelay(void) {
@@ -27,7 +25,7 @@ void initFPGALink(void) {
 }
 
 void readFPGAFrame(uint8_t buf[FRAME_LEN]) {
-    // Throw away anything left in the receive FIFO
+    // empty the receive FIFO
     while (SPI1->SR & SPI_SR_RXNE) {
         (void) *(volatile uint8_t *) &SPI1->DR;
     }
@@ -50,7 +48,7 @@ int parseFPGAFrame(const uint8_t buf[FRAME_LEN], GsrFrame *f) {
     for (int i = 0; i < FRAME_LEN - 1; i++) checksum ^= buf[i];
     if (checksum != buf[FRAME_LEN - 1]) return FRAME_BAD_CHECKSUM;
 
-    // Multi-byte fields are sent high byte first
+    // high byte first
     f->seq       = buf[1];
     f->raw       = (int16_t)  ((buf[2]  << 8) | buf[3]);
     f->filtered  = (int16_t)  ((buf[4]  << 8) | buf[5]);
@@ -63,8 +61,7 @@ int parseFPGAFrame(const uint8_t buf[FRAME_LEN], GsrFrame *f) {
 }
 
 void initFrameTimer(uint32_t period_ms) {
-    // TIM2 counts at 10 kHz (0.1 ms per tick). Using our own prescaler here
-    // because 80 MHz / 1 kHz = 80,000 does not fit in the 16-bit PSC register.
+    // TIM2 at 10 kHz (80 MHz / 1 kHz doesn't fit in the 16-bit PSC)
     RCC->APB1ENR1 |= RCC_APB1ENR1_TIM2EN;
     TIM2->CR1 &= ~TIM_CR1_CEN;
     TIM2->PSC  = (SystemCoreClock / 10000) - 1;   // 7999 at 80 MHz

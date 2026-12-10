@@ -2,16 +2,11 @@
 // Kathy Guo
 // 11/29/2026
 //
-// printf over USART2 so a laptop can read the data stream (task 2A).
-//
-// On the Nucleo-L432KC, USART2 (PA2 TX, PA15 RX) is wired to the ST-LINK,
-// so the data shows up on the same USB cable as a virtual COM port:
-//   macOS /dev/tty.usbmodem*, Linux /dev/ttyACM*, Windows COMx
-// Settings: 115200 baud, 8N1.
-//
-// Plain printf in SEGGER Embedded Studio goes to the debug terminal, which is
-// too slow for 100 lines/s and can't be read by a Python script. main.c maps
-// printf/putchar to the functions below when PRINT_TO_UART is 1.
+// printf over USART2 so a laptop can read the data (task 2A).
+// USART2 (PA2 TX, PA15 RX) goes through the ST-LINK, so it shows up as a
+// serial port on the same USB cable. 115200 baud, 8N1.
+// main.c sends printf here when PRINT_TO_UART is 1 (SEGGER's debug terminal
+// is too slow for 100 lines/s).
 
 #ifndef UART_PRINT_H
 #define UART_PRINT_H
