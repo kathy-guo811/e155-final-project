@@ -18,7 +18,7 @@ module tb_final_project;
     logic [127:0] rx;
     int           n_frames;
 
-    final_project #(.TICK_PERIOD(7_500), .CAL_SHIFT(4), .SLOPE_TH(16'sd8)) dut (.*);
+    final_project #(.TICK_PERIOD(7_500), .CAL_SHIFT(4), .SLOPE_TH(16'sd4)) dut (.*);
 
     ads1118_model u_adc (.cs_n(adc_cs_n), .sclk(adc_sclk), .din(adc_din), .dout(adc_dout));
 
