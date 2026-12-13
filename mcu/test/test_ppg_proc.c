@@ -7,7 +7,7 @@
 //   B,peak_index,ibi_ms,hr_bpm_x10,rmssd_ms_x10,age
 // With -p it also prints a P,0,ir line per sample, so the output looks exactly
 // like the MCU's UART stream in PPG_SYNTHETIC mode (for testing ppg_plot.py).
-// Run with mcu/test/run_host_test.sh.
+// See the Testing section of the README for how to run it.
 
 #include <stdio.h>
 #include <string.h>
